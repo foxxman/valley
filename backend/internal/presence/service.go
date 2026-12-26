@@ -34,12 +34,16 @@ type occupant struct {
 }
 
 // Service tracks who is inside a game and forwards their positions.
-// Positions live in memory and disappear when the connection closes.
+// Active occupants and durable resume points are separate.
 type Service struct {
 	hub       *realtime.Hub
 	games     Games
 	mu        sync.Mutex
 	occupants map[string]map[string]*occupant
+	positions positionStore
+	pending   map[positionKey]Coordinates
+	wake      chan struct{}
+	stopping  bool
 }
 
 func New(hub *realtime.Hub, games Games) *Service {
@@ -86,7 +90,12 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 	}
 
 	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return nil
+	}
 	others, color, fresh := s.admit(client, env.Room, point)
+	s.record(gameID, client.PlayerID(), point)
 	s.mu.Unlock()
 
 	s.send(client, "snapshot", env.Room, snapshotBody{Players: others, Color: color})
@@ -105,7 +114,8 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 }
 
 func (s *Service) position(_ context.Context, client *realtime.Client, env realtime.Envelope) error {
-	if _, err := gameID(env.Room); err != nil {
+	gameID, err := gameID(env.Room)
+	if err != nil {
 		return s.fail(client, err)
 	}
 	point, err := decodePoint(env.Payload)
@@ -114,6 +124,10 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 	}
 
 	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return nil
+	}
 	current := s.occupants[env.Room][client.PlayerID()]
 	if current == nil || current.client != client {
 		s.mu.Unlock()
@@ -121,6 +135,7 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 	}
 	current.x = point.x
 	current.y = point.y
+	s.record(gameID, client.PlayerID(), point)
 	body := playerBody{
 		PlayerID: client.PlayerID(),
 		Login:    client.Login(),
@@ -151,6 +166,12 @@ func (s *Service) Disconnect(client *realtime.Client) {
 	}
 	s.mu.Unlock()
 
+	if len(rooms) > 0 && s.wake != nil {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
 	client.LeaveAll()
 	for _, room := range rooms {
 		s.publish(room, "left", map[string]string{"playerId": client.PlayerID()}, nil)

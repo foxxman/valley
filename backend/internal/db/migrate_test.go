@@ -1,6 +1,7 @@
 package db
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,12 @@ func TestMigrationFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("files: %v", err)
 	}
-	if len(names) < 9 || names[8] != "009_generator_version.sql" || names[0] != "001_players.sql" || names[1] != "002_games.sql" || names[2] != "003_game_seed.sql" || names[3] != "004_inventory.sql" || names[4] != "005_map.sql" || names[5] != "006_durability.sql" || names[6] != "007_stone.sql" || names[7] != "008_chest.sql" {
+	want := []string{
+		"001_players.sql", "002_games.sql", "003_game_seed.sql", "004_inventory.sql",
+		"005_map.sql", "006_durability.sql", "007_stone.sql", "008_chest.sql",
+		"009_generator_version.sql", "010_player_positions.sql",
+	}
+	if !slices.Equal(names, want) {
 		t.Fatalf("names %v", names)
 	}
 
