@@ -46,13 +46,14 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r *Repository) List(ctx context.Context, gameID string) ([]Cell, error) {
+func (r *Repository) List(ctx context.Context, gameID string, window Window) ([]Cell, error) {
+	minX, maxX, minY, maxY := window.bounds()
 	rows, err := r.pool.Query(ctx, `
 		SELECT x, y, layer, value
 		FROM map_cells
-		WHERE game_id = $1::uuid
+		WHERE game_id = $1::uuid AND x >= $2 AND x < $3 AND y >= $4 AND y < $5
 		ORDER BY x, y, layer
-	`, gameID)
+	`, gameID, minX, maxX, minY, maxY)
 	if err != nil {
 		return nil, fmt.Errorf("list map cells: %w", err)
 	}

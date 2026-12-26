@@ -26,7 +26,7 @@ type txBeginner interface {
 }
 
 type Cells interface {
-	List(ctx context.Context, gameID string) ([]mapstate.Cell, error)
+	List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error)
 	ClaimFlora(ctx context.Context, tx pgx.Tx, gameID string, x, y int) (mapstate.FloraClaim, error)
 	Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, maxDurability, damage int, target mapstate.Node) (mapstate.Hit, error)
 }
@@ -68,11 +68,11 @@ func NewService(pool txBeginner, cells Cells, bags Bags, games Games, presence P
 	return &Service{pool: pool, cells: cells, bags: bags, games: games, presence: presence}
 }
 
-func (s *Service) List(ctx context.Context, gameID string) ([]mapstate.Cell, error) {
+func (s *Service) List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error) {
 	if _, err := s.games.Find(ctx, gameID); err != nil {
 		return nil, err
 	}
-	cells, err := s.cells.List(ctx, gameID)
+	cells, err := s.cells.List(ctx, gameID, window)
 	if err != nil {
 		return nil, err
 	}

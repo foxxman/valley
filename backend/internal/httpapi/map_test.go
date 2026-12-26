@@ -19,6 +19,21 @@ func TestMapHandler(t *testing.T) {
 	cookies := map[string]string{accessCookie: "access-1"}
 	flower := "flower-0"
 
+	t.Run("bounded map", func(t *testing.T) {
+		journal := &fakeMap{}
+		mux := http.NewServeMux()
+		RegisterMap(mux, journal, &fakeAuth{current: owner}, &fakePublish{})
+		path := "/api/games/" + gameID + "/map?"
+		for _, query := range []string{"cx=1", "cy=3", "cx=bad&cy=2", "cx=9999999999&cy=0", "cx=0&cx=1&cy=0"} {
+			if rec := request(t, mux, http.MethodGet, path+query, "", cookies); rec.Code != 400 {
+				t.Fatalf("%s: %d", query, rec.Code)
+			}
+		}
+		rec := request(t, mux, http.MethodGet, path+"cx=-5&cy=8", "", cookies)
+		if rec.Code != 200 || journal.lists != 1 || journal.window != (mapstate.Window{CX: -5, CY: 8}) {
+			t.Fatalf("%d %+v", rec.Code, journal)
+		}
+	})
 	t.Run("empty journal", func(t *testing.T) {
 		journal := &fakeMap{}
 		mux := http.NewServeMux()
@@ -252,6 +267,7 @@ func TestMapHandler(t *testing.T) {
 }
 
 type fakeMap struct {
+	window       mapstate.Window
 	cells        []mapstate.Cell
 	result       gather.Result
 	strikeResult gather.StrikeResult
@@ -266,7 +282,8 @@ type fakeMap struct {
 	strikes      int
 }
 
-func (f *fakeMap) List(_ context.Context, gameID string) ([]mapstate.Cell, error) {
+func (f *fakeMap) List(_ context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error) {
+	f.window = window
 	f.lists++
 	f.gameID = gameID
 	if f.err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"game/backend/internal/gather"
 	"game/backend/internal/mapstate"
@@ -14,7 +15,7 @@ import (
 )
 
 type MapService interface {
-	List(ctx context.Context, gameID string) ([]mapstate.Cell, error)
+	List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error)
 	Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.Result, error)
 	Strike(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.StrikeResult, error)
 }
@@ -78,6 +79,12 @@ type mapHandler struct {
 //	@Produce	json
 //	@Security	AccessCookie
 //	@Param		id	path		string	true	"ID игры"
+//
+// @Param cx query integer false "Центральный чанк X, по умолчанию 0"
+// @Param cy query integer false "Центральный чанк Y, по умолчанию 0"
+// @Description Квадрат 11×11 чанков. cx и cy передаются вместе.
+// @Failure 400 {object} errorBody "invalid_body"
+//
 //	@Success	200	{object}	mapBody
 //	@Failure	401	{object}	errorBody	"unauthorized"
 //	@Failure	404	{object}	errorBody	"game_not_found"
@@ -87,7 +94,19 @@ func (h *mapHandler) list(w http.ResponseWriter, r *http.Request) {
 	if _, ok := authenticate(w, r, h.sessions); !ok {
 		return
 	}
-	cells, err := h.journal.List(r.Context(), r.PathValue("id"))
+	query := r.URL.Query()
+	var window mapstate.Window
+	if query.Has("cx") || query.Has("cy") {
+		x, ex := strconv.ParseInt(query.Get("cx"), 10, 24)
+		y, ey := strconv.ParseInt(query.Get("cy"), 10, 24)
+		if ex != nil || ey != nil || len(query["cx"]) != 1 || len(query["cy"]) != 1 {
+			writeError(w, http.StatusBadRequest, "invalid_body")
+			return
+		}
+		window = mapstate.Window{CX: int(x), CY: int(y)}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	cells, err := h.journal.List(r.Context(), r.PathValue("id"), window)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

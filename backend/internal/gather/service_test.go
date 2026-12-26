@@ -168,7 +168,7 @@ type idleCells struct {
 	claims int
 }
 
-func (c idleCells) List(context.Context, string) ([]mapstate.Cell, error) {
+func (c idleCells) List(context.Context, string, mapstate.Window) ([]mapstate.Cell, error) {
 	return []mapstate.Cell{}, nil
 }
 

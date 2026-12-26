@@ -43,6 +43,9 @@ definitions:
       createdAt:
         example: "2026-01-02T15:04:05Z"
         type: string
+      generatorVersion:
+        example: 1
+        type: integer
       id:
         example: 3f1c2a0e-7b4d-4e1a-9c2f-6d8e0a1b2c3d
         type: string
@@ -174,6 +177,13 @@ definitions:
       login:
         example: player_one
         type: string
+    type: object
+  presence.Coordinates:
+    properties:
+      x:
+        type: number
+      "y":
+        type: number
     type: object
   recipe:
     properties:
@@ -688,12 +698,21 @@ paths:
       - inventory
   /api/games/{id}/map:
     get:
+      description: Квадрат 11×11 чанков. cx и cy передаются вместе.
       parameters:
       - description: ID игры
         in: path
         name: id
         required: true
         type: string
+      - description: Центральный чанк X, по умолчанию 0
+        in: query
+        name: cx
+        type: integer
+      - description: Центральный чанк Y, по умолчанию 0
+        in: query
+        name: cy
+        type: integer
       produces:
       - application/json
       responses:
@@ -701,6 +720,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/mapJournal'
+        "400":
+          description: invalid_body
+          schema:
+            $ref: '#/definitions/errorResponse'
         "401":
           description: unauthorized
           schema:
@@ -718,6 +741,39 @@ paths:
       summary: Журнал карты
       tags:
       - map
+  /api/games/{id}/position:
+    get:
+      description: Координаты в пикселях мира. До первого входа возвращается null.
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Координаты или null
+          schema:
+            $ref: '#/definitions/presence.Coordinates'
+        "401":
+          description: unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: game_not_found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Позиция игрока
+      tags:
+      - games
   /api/games/{id}/recipes:
     get:
       parameters:

@@ -713,6 +713,7 @@ const docTemplate = `{
                         "AccessCookie": []
                     }
                 ],
+                "description": "Квадрат 11×11 чанков. cx и cy передаются вместе.",
                 "produces": [
                     "application/json"
                 ],
@@ -727,6 +728,18 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Центральный чанк X, по умолчанию 0",
+                        "name": "cx",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Центральный чанк Y, по умолчанию 0",
+                        "name": "cy",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -734,6 +747,64 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/mapJournal"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_body",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "game_not_found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/games/{id}/position": {
+            "get": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "description": "Координаты в пикселях мира. До первого входа возвращается null.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "games"
+                ],
+                "summary": "Позиция игрока",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Координаты или null",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Coordinates"
                         }
                     },
                     "401": {
@@ -924,6 +995,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "2026-01-02T15:04:05Z"
                 },
+                "generatorVersion": {
+                    "type": "integer",
+                    "example": 1
+                },
                 "id": {
                     "type": "string",
                     "example": "3f1c2a0e-7b4d-4e1a-9c2f-6d8e0a1b2c3d"
@@ -1113,6 +1188,17 @@ const docTemplate = `{
                 "login": {
                     "type": "string",
                     "example": "player_one"
+                }
+            }
+        },
+        "presence.Coordinates": {
+            "type": "object",
+            "properties": {
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
                 }
             }
         },
