@@ -3,8 +3,11 @@ package gather
 import (
 	"context"
 	"errors"
-	"game/backend/internal/mapstate"
+	"fmt"
 	"testing"
+
+	"game/backend/internal/mapstate"
+	"game/backend/internal/worldgen"
 )
 
 func TestPlacementRadius(t *testing.T) {
@@ -92,5 +95,42 @@ func TestPlaceOneSlotTwice(t *testing.T) {
 	}
 	if a != nil || !errors.Is(b, ErrMissingItem) || w.cellCount(t) != 1 || w.slotCount(t, player) != 0 {
 		t.Fatalf("double debit: %v %v", a, b)
+	}
+}
+
+func TestPlacementRespectsJournalLayers(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	for _, tc := range []struct {
+		layer   string
+		value   any
+		allowed bool
+	}{
+		{"terrain", "water", false}, {"terrain", "stone", false}, {"terrain", "stone-shards", true},
+		{"tree", "present", false}, {"tree", nil, true}, {"flora", "flower-2", false},
+		{"flora", nil, true}, {"feature", "chest", false}, {"feature", "workbench", false},
+	} {
+		t.Run(tc.layer+"-"+fmt.Sprint(tc.value), func(t *testing.T) {
+			tx, err := w.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			_, err = tx.Exec(ctx, `INSERT INTO map_cells(game_id,x,y,layer,value) VALUES ($1,-1,0,$2,$3)`, w.gameID, tc.layer, tc.value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := worldgen.Cell{Terrain: "grass"}
+			if tc.layer == "tree" {
+				base.Tree = true
+			}
+			if tc.layer == "flora" {
+				base.Flora = "flower-0"
+			}
+			placed, err := mapstate.PlaceFeature(ctx, tx, w.gameID, -1, 0, "workbench", base)
+			if err != nil || placed != tc.allowed {
+				t.Fatalf("placed=%v err=%v", placed, err)
+			}
+		})
 	}
 }
