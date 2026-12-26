@@ -1,3 +1,5 @@
+import type { Center } from './window';
+import { initialPosition, type Position } from './position';
 import type { Inventory } from '../inventory/types';
 import { mapErrorMessage } from './messages';
 import type { MapCell, MapErrorCode, MapJournal, MapResult } from './types';
@@ -28,8 +30,18 @@ export type Struck = {
   slots?: Inventory['slots'];
 };
 
-export function loadMap(gameId: string): Promise<MapResult<MapJournal>> {
-  return send<MapJournal>(`/api/games/${encodeURIComponent(gameId)}/map`);
+export async function loadPosition(gameId: string): Promise<MapResult<Position>> {
+  const result = await send<Position | null>(`/api/games/${encodeURIComponent(gameId)}/position`);
+  if (!result.ok) return result;
+  try {
+    return { ok: true, data: initialPosition(result.data) };
+  } catch {
+    return { ok: false, code: 'unknown', status: 200, message: 'Не удалось восстановить позицию' };
+  }
+}
+
+export function loadMap(gameId: string, { cx, cy }: Center): Promise<MapResult<MapJournal>> {
+  return send<MapJournal>(`/api/games/${encodeURIComponent(gameId)}/map?cx=${cx}&cy=${cy}`, { signal: AbortSignal.timeout(10000) });
 }
 
 export function gatherFlower(
@@ -61,7 +73,10 @@ async function send<T>(url: string, init?: RequestInit): Promise<MapResult<T>> {
   } catch {
     return { ok: false, status: 0, code: 'unknown', message: mapErrorMessage.unknown };
   }
-  const payload = (await response.json().catch(() => null)) as T | ErrorPayload | null;
+  const payload = (await response.json().catch(() => undefined)) as T | ErrorPayload | undefined;
+  if (payload === undefined) {
+    return { ok: false, status: response.status, code: 'unknown', message: mapErrorMessage.unknown };
+  }
   if (!response.ok) {
     const rawCode = isErrorPayload(payload) ? payload.error?.code : undefined;
     const code = (rawCode && knownCodes[rawCode]) || 'unknown';

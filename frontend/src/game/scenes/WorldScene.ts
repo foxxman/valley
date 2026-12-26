@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { ASSET_URLS, AssetKey } from '../assets';
 import { playSessionKey, type PlaySession } from '../config';
 import { isPlayPaused } from '../ui/pause';
-import { gatherFlower, strikeTree } from '../map/api';
+import { JournalWindow } from '../map/window';
+import { gatherFlower, strikeTree, loadMap } from '../map/api';
 import type { MapCell } from '../map/types';
 import { gameEnv } from '../env';
 import { Player } from '../entities/Player';
@@ -43,6 +44,7 @@ const barFill: Array<{ min: number; color: number }> = [
 ];
 
 export class WorldScene extends Phaser.Scene {
+  private journal?: JournalWindow;
   private player: Player | null = null;
   private world: ChunkWorld | null = null;
   private minimap: Minimap | null = null;
@@ -89,13 +91,16 @@ export class WorldScene extends Phaser.Scene {
     this.world = new ChunkWorld(session.worldSeed, chunkSize);
     this.world.loadCells(session.cells);
 
-    const originCenter = Math.floor(this.world.chunkSize / 2);
-    const spawnX = originCenter * tileSize + tileSize / 2;
-    const spawnY = originCenter * tileSize + tileSize / 2;
+    const { x: spawnX, y: spawnY } = session.spawn;
+    this.journal = new JournalWindow(session.spawn, center => loadMap(session.gameId, center), (center, cells) => {
+      if (!this.alive || !this.world) return;
+      for (const { cx, cy } of this.world.replaceWindow(center, cells)) this.redrawChunk(cx, cy);
+      this.paintDurability();
+    });
     this.lastSentX = spawnX;
     this.lastSentY = spawnY;
 
-    this.ensureAndDrawAround(originCenter, originCenter, LOAD_RADIUS_CHUNKS);
+    this.ensureAndDrawAround(Math.floor(spawnX / tileSize), Math.floor(spawnY / tileSize), LOAD_RADIUS_CHUNKS);
 
     this.player = new Player({
       scene: this,
@@ -110,6 +115,7 @@ export class WorldScene extends Phaser.Scene {
       selfId: session.playerId,
       x: spawnX,
       y: spawnY,
+      onSubscribed: () => this.journal?.reconnect(),
       onPresence: ({ selfColor, players }) => {
         this.selfColor = selfColor;
         this.latestRemotes = players;
@@ -119,7 +125,9 @@ export class WorldScene extends Phaser.Scene {
         this.applyMapCell(cell);
       },
     });
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    const cleanup = () => {
+      if (!this.alive) return;
+      this.journal?.close();
       this.alive = false;
       this.channel?.close();
       this.channel = null;
@@ -127,7 +135,9 @@ export class WorldScene extends Phaser.Scene {
         avatar.destroy();
       }
       this.remotes.clear();
-    });
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
 
     // No setBounds — infinite world; player locked to screen center.
     this.cameras.main.startFollow(this.player.sprite, true, 1, 1);
@@ -172,6 +182,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    this.journal?.update(this.player.sprite, time);
     const tileX = Math.floor(this.player.sprite.x / this.tileSize);
     const tileY = Math.floor(this.player.sprite.y / this.tileSize);
     this.ensureAndDrawAround(tileX, tileY, LOAD_RADIUS_CHUNKS);
@@ -256,6 +267,7 @@ export class WorldScene extends Phaser.Scene {
     if (!this.alive || !this.world) {
       return;
     }
+    if (!this.journal?.accept(cell)) return;
     this.world.applyCell(cell);
     const redraw = Object.keys(cell.layers).some((name) => visualLayers[name]);
     if (redraw) {

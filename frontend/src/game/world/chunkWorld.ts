@@ -1,3 +1,4 @@
+import { contains, type Center } from '../map/window';
 import { supportsGenerator, GENERATOR_VERSION } from './version';
 import type { MapCell, MapLayers } from '../map/types';
 import { generateChunkTerrain } from './generate-chunk';
@@ -138,6 +139,29 @@ export class ChunkWorld {
     for (const cell of cells) {
       this.applyCell(cell);
     }
+  }
+
+  /** Evict the previous window and invalidate only chunks whose visible layers changed. */
+  replaceWindow(center: Center, cells: MapCell[]): Center[] {
+    const next = new Map<string, MapLayers>();
+    for (const { x, y, layers } of cells) {
+      if (!contains(center, x, y)) continue;
+      const key = `${x},${y}`;
+      next.set(key, { ...next.get(key), ...layers });
+    }
+    const dirty = new Map<string, Center>();
+    for (const key of new Set([...next.keys(), ...this.overrides.keys()])) {
+      const before = this.overrides.get(key);
+      const after = next.get(key);
+      if (['tree', 'terrain', 'flora', 'feature'].every(k => before?.[k] === after?.[k])) continue;
+      const [x, y] = key.split(',').map(Number);
+      const { cx, cy } = this.worldToChunk(x!, y!);
+      const id = chunkKey(cx, cy);
+      if (this.chunks.delete(id)) dirty.set(id, { cx, cy });
+    }
+    this.overrides.clear();
+    for (const [key, layers] of next) this.overrides.set(key, layers);
+    return [...dirty.values()];
   }
 
   /** Merge one cell. Applying the same patch twice leaves the same layers. */

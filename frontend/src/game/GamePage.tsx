@@ -13,7 +13,9 @@ import type { Inventory } from './inventory/types';
 import { loadRecipes } from './craft/api';
 import { CraftModal, type RecipeView } from './craft/CraftModal';
 import { craftOpenKey } from './craft/open';
-import { loadMap } from './map/api';
+import { centerOf } from './map/window';
+import type { Position } from './map/position';
+import { loadMap, loadPosition } from './map/api';
 import type { MapCell } from './map/types';
 import { supportsGenerator } from './world/version';
 import { mountGame } from './mountGame';
@@ -21,7 +23,7 @@ import { mountGame } from './mountGame';
 type JournalState =
   | { gameId: string; status: 'loading' }
   | { gameId: string; status: 'error'; message: string }
-  | { gameId: string; status: 'ready'; cells: MapCell[] };
+  | { gameId: string; status: 'ready'; position: Position; cells: MapCell[] };
 
 export function GamePage() {
   const { gameId = '' } = useParams();
@@ -169,7 +171,13 @@ export function GamePage() {
     }
     let cancelled = false;
     const gameId = game.id;
-    loadMap(gameId).then((result) => {
+    loadPosition(gameId).then(async (position) => {
+      if (cancelled) return;
+      if (!position.ok) {
+        setJournal({ gameId, status: 'error', message: position.message });
+        return;
+      }
+      const result = await loadMap(gameId, centerOf(position.data));
       if (cancelled) {
         return;
       }
@@ -177,7 +185,7 @@ export function GamePage() {
         setJournal({ gameId, status: 'error', message: result.message });
         return;
       }
-      setJournal({ gameId, status: 'ready', cells: result.data.cells ?? [] });
+      setJournal({ gameId, status: 'ready', position: position.data, cells: result.data.cells ?? [] });
     });
     return () => {
       cancelled = true;
@@ -187,11 +195,12 @@ export function GamePage() {
   const journalForGame: JournalState =
     journal.gameId === game?.id ? journal : { gameId: game?.id ?? '', status: 'loading' };
   const mapCells = journalForGame.status === 'ready' ? journalForGame.cells : null;
+  const spawn = journalForGame.status === 'ready' ? journalForGame.position : null;
   const mapError = journalForGame.status === 'error' ? journalForGame.message : '';
 
   useEffect(() => {
     const parent = hostRef.current;
-    if (!parent || !game || !player || !mapCells) {
+    if (!parent || !game || !player || !mapCells || !spawn) {
       return;
     }
     inventoryOpenRef.current = false;
@@ -203,6 +212,7 @@ export function GamePage() {
       worldSeed: game.worldSeed,
       playerId: player.id,
       login: player.login,
+      spawn,
       cells: mapCells,
       onToggleInventory: () => toggleInventoryRef.current(),
       onCloseInventory: () => closeInventoryRef.current(),
@@ -217,7 +227,7 @@ export function GamePage() {
       gameRef.current = null;
       world.destroy(true);
     };
-  }, [game?.id, game?.worldSeed, player?.id, player?.login, mapCells]);
+  }, [game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn]);
 
   if (loading || (game && !mapCells && !mapError)) {
     return (

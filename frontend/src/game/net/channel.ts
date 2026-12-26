@@ -30,6 +30,7 @@ type ChannelOptions = {
   x: number;
   y: number;
   onPresence: (view: PresenceView) => void;
+  onSubscribed: () => void;
   onMap: (cell: MapCell) => void;
 };
 
@@ -50,7 +51,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap }: ChannelOptions): GameChannel {
+export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSubscribed }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const remotes = new Map<string, RemotePlayer>();
@@ -92,6 +93,7 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap }: Cha
 
   const handlers: Record<string, (payload: Payload) => void> = {
     snapshot(payload) {
+      onSubscribed();
       const color = finiteColor(payload.color);
       if (color !== undefined) {
         selfColor = color;

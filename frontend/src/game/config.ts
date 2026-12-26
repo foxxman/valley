@@ -1,3 +1,4 @@
+import type { Position } from './map/position';
 import Phaser from 'phaser';
 import type { Inventory } from './inventory/types';
 import type { MapCell } from './map/types';
@@ -8,6 +9,7 @@ export type PlaySession = {
   worldSeed: number;
   playerId: string;
   login: string;
+  spawn: Position;
   cells: MapCell[];
   onToggleInventory: () => void;
   onCloseInventory: () => void;
