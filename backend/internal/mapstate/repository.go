@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var ErrChestNotEmpty = errors.New("chest not empty")
+
 // Hit is one durability change for a destructible cell.
 // Gone means the node was already removed.
 // Broken means this hit wrote the clear layer and emptied durability.
@@ -26,6 +28,14 @@ type Node struct {
 	Generated    bool
 	PresentValue string
 	ClearedValue *string
+}
+
+// DamageLayer keeps floor wear independent of anything placed on top.
+func (n Node) DamageLayer() string {
+	if n.Layer == LayerFloor {
+		return LayerFloorDurability
+	}
+	return LayerDurability
 }
 
 // FloraClaim is the result of trying to take the flora layer inside a transaction.
@@ -131,9 +141,9 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		SELECT layer, value
 		FROM map_cells
 		WHERE game_id = $1::uuid AND x = $2 AND y = $3
-			AND layer IN ($4, $5)
+			AND layer IN ($4, $5, $6)
 		FOR UPDATE
-	`, gameID, x, y, node.Layer, LayerDurability)
+	`, gameID, x, y, node.Layer, node.DamageLayer(), LayerFeature)
 	if err != nil {
 		return Hit{}, fmt.Errorf("lock node: %w", err)
 	}
@@ -151,7 +161,10 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		if layer == node.Layer {
 			present = value != nil && *value == node.PresentValue
 		}
-		if layer == LayerDurability {
+		if node.Layer == LayerFloor && layer == LayerFeature && value != nil {
+			return Hit{Gone: true}, nil
+		}
+		if layer == node.DamageLayer() {
 			durability = value
 			durabilitySeen = true
 		}
@@ -162,7 +175,19 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	if !present {
 		return Hit{Gone: true}, nil
 	}
-	if durabilitySeen && durability == nil {
+	// Transfers take the same feature row lock. Read contents after acquiring it.
+	if node.Layer == LayerFeature && node.PresentValue == "chest" {
+		var occupied bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chest_slots
+			WHERE game_id=$1 AND x=$2 AND y=$3)`, gameID, x, y).Scan(&occupied); err != nil {
+			return Hit{}, err
+		}
+		if occupied {
+			return Hit{}, ErrChestNotEmpty
+		}
+	}
+	// A new construction can reuse a cell with a cleared damage row.
+	if durabilitySeen && durability == nil && node.Layer != LayerFeature && node.Layer != LayerFloor {
 		return Hit{Gone: true}, nil
 	}
 
@@ -177,7 +202,7 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	next := current - damage
 	if next > 0 {
 		text := strconv.Itoa(next)
-		if err := upsertCell(ctx, tx, gameID, x, y, LayerDurability, &text); err != nil {
+		if err := upsertCell(ctx, tx, gameID, x, y, node.DamageLayer(), &text); err != nil {
 			return Hit{}, err
 		}
 		return Hit{Remaining: next}, nil
@@ -185,7 +210,7 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	if err := upsertCell(ctx, tx, gameID, x, y, node.Layer, node.ClearedValue); err != nil {
 		return Hit{}, err
 	}
-	if err := upsertCell(ctx, tx, gameID, x, y, LayerDurability, nil); err != nil {
+	if err := upsertCell(ctx, tx, gameID, x, y, node.DamageLayer(), nil); err != nil {
 		return Hit{}, err
 	}
 	return Hit{Broken: true}, nil

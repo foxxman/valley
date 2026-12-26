@@ -3,11 +3,15 @@ package mapstate
 // Layers stored for every game in one table. A missing row means the world
 // seed still owns that layer. A stored NULL means the layer was cleared.
 const (
-	LayerTerrain    = "terrain"
-	LayerTree       = "tree"
-	LayerFlora      = "flora"
-	LayerFeature    = "feature"
-	LayerDurability = "durability"
+	LayerTerrain         = "terrain"
+	LayerTree            = "tree"
+	LayerFlora           = "flora"
+	LayerFloor           = "floor"
+	LayerRoof            = "roof"
+	LayerRubble          = "rubble"
+	LayerFeature         = "feature"
+	LayerFloorDurability = "floor_durability"
+	LayerDurability      = "durability"
 )
 
 var flowerSlugs = map[string]struct{}{

@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"errors"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -26,4 +27,53 @@ func ConsumeOne(ctx context.Context, tx pgx.Tx, gameID, playerID string, slot in
 	}
 	tag, err := tx.Exec(ctx, query, gameID, playerID, slot)
 	return tag.RowsAffected() == 1, err
+}
+
+// ConsumeStack spends the selected stack first, then matching stacks in slot
+// order. A stale selection or insufficient total leaves the entire bag intact.
+func ConsumeStack(ctx context.Context, tx pgx.Tx, gameID, playerID string, slot int, slug string, quantity int) (bool, error) {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, gameID, playerID); err != nil {
+		return false, err
+	}
+	before, err := listSlots(ctx, tx, gameID, playerID, true)
+	if err != nil {
+		return false, err
+	}
+	after, ok := planConsumeStack(before, slot, slug, quantity)
+	if !ok {
+		return false, nil
+	}
+	err = applyExchange(ctx, tx, gameID, playerID, before, after)
+	return err == nil, err
+}
+
+func planConsumeStack(slots []Slot, selected int, slug string, quantity int) ([]Slot, bool) {
+	if quantity < 1 {
+		return nil, false
+	}
+	selectedTake := 0
+	for _, slot := range slots {
+		if slot.Index == selected && slot.Item.Slug == slug {
+			selectedTake = min(slot.Quantity, quantity)
+			break
+		}
+	}
+	if selectedTake == 0 {
+		return nil, false
+	}
+	remaining := quantity - selectedTake
+	next := make([]Slot, 0, len(slots))
+	for _, slot := range slots {
+		if slot.Index == selected {
+			slot.Quantity -= selectedTake
+		} else if slot.Item.Slug == slug {
+			take := min(remaining, slot.Quantity)
+			slot.Quantity -= take
+			remaining -= take
+		}
+		if slot.Quantity > 0 {
+			next = append(next, slot)
+		}
+	}
+	return next, remaining == 0
 }

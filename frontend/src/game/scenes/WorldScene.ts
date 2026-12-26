@@ -1,14 +1,19 @@
-import { isPlaceable } from '../world/features';
-import { nearbyChests, storageOpen, storageChanged, chestID } from '../storage/rules';
+import { RoofRemoval } from '../roof/removal';
+import { RoofLayer } from '../roof/RoofLayer';
+import { planRoof } from '../roof/plan';
+import { roofFrames } from '../roof/tiles';
+import { actorDepth } from '../visual/depth';
+import { blocksMovement, buildingFrame, isWall, isDoor, wallMask } from '../world/features';
+import { nearbyChests, objectBuried, storageOpen, storageChanged, chestID } from '../storage/rules';
 import type { PlacementBridge } from '../placement/Placement';
 import { placementBridge, placementChanged, placementCells, placementKey } from '../placement/rules';
 import { visibleChunks } from '../visual/viewport';
 import Phaser from 'phaser';
-import { ASSET_URLS, AssetKey } from '../assets';
+import { ASSET_URLS, AssetKey, buildingTextures, buildingUrl } from '../assets';
 import { playSessionKey, type PlaySession } from '../config';
 import { isPlayPaused } from '../ui/pause';
 import { JournalWindow } from '../map/window';
-import { gatherFlower, strikeTree, loadMap } from '../map/api';
+import { gatherFlower, lootRubble, removeRoof, strikeTree, loadMap, toggleDoor } from '../map/api';
 import type { MapCell } from '../map/types';
 import { gameEnv } from '../env';
 import { Player } from '../entities/Player';
@@ -17,7 +22,7 @@ import { openGameChannel, type GameChannel, type RemotePlayer } from '../net/cha
 import { Minimap, minimapChunkRadius, type MinimapMarker } from '../ui/Minimap';
 import { ChunkWorld } from '../world/chunkWorld';
 import { FLORA_ASSET } from '../world/flora';
-import { actionTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
+import { actionTarget, buildingName, dismantleTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
 import { resolveTerrainVisual } from '../world/terrainVisual';
 import { GLINT, grassKey, INNER_TIP, registerGround, rockKey, shardKey } from '../visual/ground';
 import { grassTone, variation, VARIANTS } from '../visual/variation';
@@ -35,6 +40,8 @@ const DATA_KEEP_PADDING_CHUNKS = 1;
 const POSITION_INTERVAL_MS = 50;
 const visualLayers: Record<string, true> = {
   feature: true,
+  floor: true,
+  rubble: true,
   terrain: true,
   tree: true,
   flora: true,
@@ -65,9 +72,15 @@ export class WorldScene extends Phaser.Scene {
   private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
   private craftKey: Phaser.Input.Keyboard.Key | null = null;
   private closeMenuKey: Phaser.Input.Keyboard.Key | null = null;
+  private roofKey?: Phaser.Input.Keyboard.Key;
+  private readonly removal = new RoofRemoval();
+  private dismantleKey: Phaser.Input.Keyboard.Key | null = null;
+  private dismantleHint: Phaser.GameObjects.Text | null = null;
   private gatherKey: Phaser.Input.Keyboard.Key | null = null;
   private highlight: Phaser.GameObjects.Graphics | null = null;
   private durabilityBars: Phaser.GameObjects.Graphics | null = null;
+  private roofs: RoofLayer | null = null;
+  private notice?: Phaser.GameObjects.Text;
   private gatherBusy = false;
   private alive = true;
 
@@ -76,6 +89,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   preload(): void {
+    for (const key of [...buildingTextures, ...roofFrames]) this.load.image(key, buildingUrl(key));
     for (const [key, url] of Object.entries(ASSET_URLS)) {
       this.load.image(key, url);
     }
@@ -92,11 +106,13 @@ export class WorldScene extends Phaser.Scene {
     registerTrees(this);
     this.world = new ChunkWorld(session.worldSeed, chunkSize);
     this.world.loadCells(session.cells);
+    this.roofs = new RoofLayer(this, this.world, tileSize);
 
     const { x: spawnX, y: spawnY } = session.spawn;
     this.journal = new JournalWindow(session.spawn, center => loadMap(session.gameId, center), (center, cells) => {
       if (!this.alive || !this.world) return;
       for (const { cx, cy } of this.world.replaceWindow(center, cells)) this.redrawChunk(cx, cy);
+      this.roofs?.invalidate();
       this.player?.resolveOverlap();
       this.paintDurability();
       this.game.events.emit(placementChanged);
@@ -118,18 +134,33 @@ export class WorldScene extends Phaser.Scene {
     const player = this.player.sprite;
     const world = this.world;
     const bridge: PlacementBridge = {
-      read: () => {
-        const cells = placementCells(world, player, this.latestRemotes, tileSize);
+      syncPosition: () => this.channel?.syncPosition(player.x, player.y) ?? Promise.resolve(false),
+      read: kind => {
+        const cells = placementCells(world, player, this.latestRemotes, tileSize, kind);
         const camera = this.cameras.main;
         return { cells, size: tileSize, left: cells[0].x * tileSize - Math.round(camera.scrollX),
           top: cells[0].y * tileSize - Math.round(camera.scrollY) };
       },
+      plan: (x, y) => planRoof(world, x, y),
+      mask: (x, y) => wallMask(world.featureAt.bind(world), x, y),
       apply: result => {
         session.onInventory(result);
-        this.applyMapCell(result.cell);
+        this.applyMapCells(result.cell, result.cells);
+        if (result.cell.layers.roof) this.showNotice('Крыша установлена · ' + (1 + (result.cells?.length ?? 0)) + ' шт. черепицы');
       },
     };
     this.game.registry.set(placementBridge, bridge);
+    // Camera scroll is finalized after update. Refresh the overlay only when
+    // the player moves, including the last frame before stopping.
+    let lastX = player.x;
+    let lastY = player.y;
+    const followPlacement = () => {
+      if (player.x === lastX && player.y === lastY) return;
+      lastX = player.x;
+      lastY = player.y;
+      if (this.game.registry.get(placementKey)) this.game.events.emit(placementChanged);
+    };
+    this.events.on(Phaser.Scenes.Events.RENDER, followPlacement);
     this.channel = openGameChannel({
       gameId: session.gameId,
       selfId: session.playerId,
@@ -146,12 +177,13 @@ export class WorldScene extends Phaser.Scene {
         this.remotesDirty = true;
         this.game.events.emit(placementChanged);
       },
-      onMap: (cell) => {
-        this.applyMapCell(cell);
-      },
+      onMap: (cell, cells) => this.applyMapCells(cell, cells),
     });
     const cleanup = () => {
+      this.events.off(Phaser.Scenes.Events.RENDER, followPlacement);
       if (!this.alive) return;
+      this.roofs?.destroy();
+      this.roofs = null;
       this.journal?.close();
       this.alive = false;
       this.channel?.close();
@@ -176,13 +208,15 @@ export class WorldScene extends Phaser.Scene {
     this.inventoryKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.I);
     this.craftKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F);
     this.closeMenuKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
+    this.roofKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+    this.dismantleKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.X);
     this.gatherKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.highlight = this.add.graphics().setDepth(9);
     this.durabilityBars = this.add.graphics().setDepth(12);
     this.paintDurability();
 
     this.add
-      .text(12, 12, 'WASD / стрелки — движение\nE — собрать, добыть, открыть\nI — инвентарь\nF — крафт', {
+      .text(12, 12, 'WASD / стрелки — движение\nE — собрать, добыть, использовать\nI — инвентарь\nF — крафт', {
         fontFamily: 'monospace',
         fontSize: '14px',
         color: '#ffffff',
@@ -192,6 +226,10 @@ export class WorldScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100);
 
+    this.dismantleHint = this.add.text(12, 94, '', {
+      fontFamily: 'monospace', fontSize: '14px', color: '#ffe08a',
+      backgroundColor: '#00000088', padding: {x: 8, y: 5},
+    }).setScrollFactor(0).setDepth(100);
     this.minimap = new Minimap({ scene: this });
   }
 
@@ -199,9 +237,11 @@ export class WorldScene extends Phaser.Scene {
     this.readMenuKeys();
     this.player?.update(delta);
     this.publishPosition(time);
+    if (this.player) this.roofs?.update(this.player.sprite.x, this.player.sprite.y);
     this.syncRemotes();
     for (const avatar of this.remotes.values()) {
       avatar.update(delta);
+      avatar.setVisible(!this.roofs?.hiddenAt(Math.floor(avatar.sprite.x / this.tileSize), Math.floor(avatar.sprite.y / this.tileSize)));
     }
     if (!this.player || !this.world) {
       return;
@@ -212,7 +252,7 @@ export class WorldScene extends Phaser.Scene {
     const tileY = Math.floor(this.player.sprite.y / this.tileSize);
     const keep = this.drawViewport(this.player.sprite.x, this.player.sprite.y);
     this.treeLayer.reveal(this.player.sprite.x, this.player.sprite.y, this.tileSize);
-    this.syncTarget();
+    this.syncTarget(time);
     this.cullFarChunks(tileX, tileY, keep);
     this.minimap?.update(this.world, tileX, tileY, this.selfColor, this.remoteMarkers());
     const dataKeep = Math.max(
@@ -222,10 +262,31 @@ export class WorldScene extends Phaser.Scene {
     this.world.releaseFarChunks(tileX, tileY, dataKeep + DATA_KEEP_PADDING_CHUNKS);
   }
 
-  private syncTarget(): void {
-    const target = isPlayPaused(this.game.registry) ? null : this.currentTarget();
-    this.paintHighlight(target);
-    this.readGatherKey(target);
+  private syncTarget(time: number): void {
+    const paused = isPlayPaused(this.game.registry);
+    const use = paused ? null : this.currentTarget();
+    let dismantle: ActionTarget | null = null;
+    if (!paused && this.player && this.world) {
+      const x = Math.floor(this.player.sprite.x / this.tileSize) + this.player.facing.x;
+      const y = Math.floor(this.player.sprite.y / this.tileSize) + this.player.facing.y;
+      dismantle = dismantleTarget(x, y, this.world.featureAt(x, y), this.world.floorAt(x, y), this.world.rubbleAt(x, y));
+    }
+    const loot = use?.action === ActionKind.Loot ? this.world?.rubbleAt(use.x, use.y) : null;
+    const tile = !paused && this.player && !isTextEntry(document.activeElement)
+      ? {x: Math.floor(this.player.sprite.x / this.tileSize), y: Math.floor(this.player.sprite.y / this.tileSize)} : null;
+    const count = tile ? this.roofs?.tilesAbove(tile.x, tile.y) : 0;
+    const progress = this.removal.update(time, !!this.roofKey?.isDown, count && !this.gatherBusy ? tile : null);
+    const hint = loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
+    const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
+    this.dismantleHint?.setText(count ? hint + '\n' + roofHint + ' (+' + count + ' шт.)' : hint);
+    this.paintHighlight(loot ? use : dismantle ?? use);
+    const interact = this.gatherKey && Phaser.Input.Keyboard.JustDown(this.gatherKey);
+    const hit = this.dismantleKey && Phaser.Input.Keyboard.JustDown(this.dismantleKey);
+    if (progress === 1 && tile) {
+      this.performAction({...tile, action: ActionKind.RemoveRoof, kind: 'roof-tile'}, true);
+    } else if (progress > 0) return;
+    else if (interact && use) this.performAction(use, false);
+    else if (hit && dismantle) this.performAction(dismantle, true);
   }
 
   private currentTarget(): ActionTarget | null {
@@ -240,6 +301,7 @@ export class WorldScene extends Phaser.Scene {
       Math.floor(this.player.sprite.y / this.tileSize),
       this.player.facing,
       (x, y) => this.world?.featureAt(x, y) ?? null,
+      (x, y) => this.world?.rubbleAt(x, y) ?? null,
     );
   }
 
@@ -252,17 +314,9 @@ export class WorldScene extends Phaser.Scene {
     this.highlight.strokeRect(target.x * this.tileSize, target.y * this.tileSize, this.tileSize, this.tileSize);
   }
 
-  private readGatherKey(target: ActionTarget | null): void {
+  private performAction(target: ActionTarget, dismantling: boolean): void {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
-    if (!session || !this.gatherKey || isTextEntry(document.activeElement)) {
-      return;
-    }
-    if (!Phaser.Input.Keyboard.JustDown(this.gatherKey)) {
-      return;
-    }
-    if (isPlayPaused(this.game.registry) || this.gatherBusy || !target) {
-      return;
-    }
+    if (!session || isTextEntry(document.activeElement) || this.gatherBusy) return;
     if (target.action === ActionKind.Open) {
       if (!this.player || !this.world) return;
       const {x, y} = this.player.sprite;
@@ -272,20 +326,31 @@ export class WorldScene extends Phaser.Scene {
         return;
       }
       const adjacent = nearbyChests(Math.floor(x / this.tileSize), Math.floor(y / this.tileSize),
-        (tx, ty) => this.world?.featureAt(tx, ty) ?? null);
+        (tx, ty) => this.world?.rubbleAt(tx, ty) ? null : this.world?.featureAt(tx, ty) ?? null);
       this.game.registry.set(storageOpen, true);
       session.onOpenChest({x: target.x, y: target.y}, adjacent);
       return;
     }
     const body = { x: target.x, y: target.y, kind: target.kind };
+    if ((target.action === ActionKind.Door || target.action === ActionKind.Loot || dismantling) && this.player) {
+      this.channel?.move(this.player.sprite.x, this.player.sprite.y);
+    }
     const sendAction = {
+      [ActionKind.RemoveRoof]: () => removeRoof(session.gameId, target.x, target.y),
+      [ActionKind.Loot]: () => lootRubble(session.gameId, target.x, target.y),
+      [ActionKind.Door]: () => toggleDoor(session.gameId, body),
       [ActionKind.Gather]: () => gatherFlower(session.gameId, body),
       [ActionKind.Strike]: () => strikeTree(session.gameId, body),
     };
     this.gatherBusy = true;
     void sendAction[target.action]()
       .then((result) => {
-        if (!this.alive || !result.ok) {
+        if (!this.alive) return;
+        if (!result.ok) {
+          if (dismantling || target.action === ActionKind.Loot) {
+            this.showNotice(target.action === ActionKind.RemoveRoof && result.code === 'bag_full'
+              ? 'Освободите место для всей черепицы' : result.message, true);
+          }
           return;
         }
         const current = this.game.registry.get(playSessionKey) as PlaySession | undefined;
@@ -295,7 +360,14 @@ export class WorldScene extends Phaser.Scene {
             slots: result.data.slots ?? [],
           });
         }
-        this.applyMapCell(result.data.cell);
+        this.applyMapCells(result.data.cell, result.data.cells);
+        if (target.action === ActionKind.RemoveRoof) {
+          this.showNotice('Крыша снята · +' + (1 + (result.data.cells?.length ?? 0)) + ' шт. черепицы');
+        }
+        if (target.action === ActionKind.Loot) {
+          const left = Number(result.data.cell.layers.rubble ?? 0);
+          this.showNotice(left ? 'В завале осталось ' + left + ' шт. черепицы' : 'Завал расчищен');
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -303,19 +375,51 @@ export class WorldScene extends Phaser.Scene {
       });
   }
 
-  private applyMapCell(cell: MapCell): void {
-    if (!this.alive || !this.world) {
-      return;
+  private showNotice(message: string, error = false): void {
+    this.notice?.destroy();
+    const notice = this.add.text(this.cameras.main.width / 2, 24, message, {
+      fontSize: '16px', color: '#ffffff', backgroundColor: error ? '#592a21' : '#20342b',
+      padding: { x: 10, y: 6 },
+    }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(101);
+    this.notice = notice;
+    this.time.delayedCall(2000, () => {
+      if (this.notice === notice) {
+        notice.destroy();
+        this.notice = undefined;
+      }
+    });
+  }
+
+  private applyMapCells(primary: MapCell, extra: MapCell[] = []): void {
+    if (!this.alive || !this.world) return;
+    const dirty = new Map<string, {cx: number; cy: number}>();
+    let collapseVisible = false;
+    let structure = false;
+    let collision = false;
+    let changed = false;
+    for (const cell of [primary, ...extra]) {
+      if (!this.journal?.accept(cell)) continue;
+      const {x, y, layers} = cell;
+      if (layers.rubble && !this.world.rubbleAt(x, y)) {
+        this.game.events.emit(objectBuried, cell);
+        collapseVisible ||= layers.roof === null && this.cameras.main.worldView.contains(x * this.tileSize, y * this.tileSize);
+      }
+      const removedChest = layers.feature === null && this.world.featureAt(x, y) === 'chest';
+      this.world.applyCell(cell);
+      if (removedChest) this.game.events.emit(storageChanged, chestID(cell));
+      changed = true;
+      collision ||= blocksMovement(layers.feature);
+      structure ||= 'feature' in layers || 'roof' in layers;
+      if (Object.keys(layers).some(name => visualLayers[name])) {
+        for (const chunk of this.world.affectedChunks(x, y)) dirty.set(chunk.cx + ',' + chunk.cy, chunk);
+      }
     }
-    if (!this.journal?.accept(cell)) return;
-    this.world.applyCell(cell);
-    if (isPlaceable(cell.layers.feature)) this.player?.resolveOverlap();
+    if (!changed) return;
+    if (collapseVisible) this.showNotice('Крыша обрушилась · E — расчистить завал', true);
+    if (structure) this.roofs?.invalidate();
+    if (collision) this.player?.resolveOverlap();
+    for (const {cx,cy} of dirty.values()) this.redrawChunk(cx, cy);
     this.game.events.emit(placementChanged);
-    const redraw = Object.keys(cell.layers).some((name) => visualLayers[name]);
-    if (redraw) {
-      const { cx, cy } = this.world.worldToChunk(cell.x, cell.y);
-      this.redrawChunk(cx, cy);
-    }
     this.paintDurability();
   }
 
@@ -328,10 +432,13 @@ export class WorldScene extends Phaser.Scene {
     graphics.clear();
     const barWidth = this.tileSize - 8;
     for (const cell of world.damagedCells()) {
+      if (world.rubbleAt(cell.x, cell.y)) continue;
       const ratio = Math.min(1, cell.remaining / cell.max);
       const x = cell.x * this.tileSize + 4;
       const tree = world.hasTreeAt(cell.x, cell.y);
-      const y = cell.y * this.tileSize - (tree ? 56 : 8);
+      const feature = world.featureAt(cell.x, cell.y);
+      const tall = isWall(feature) || isDoor(feature) || feature === AssetKey.WoodPost;
+      const y = cell.y * this.tileSize - (tall ? 30 : tree ? 56 : 8);
       graphics.fillStyle(0x172119, 1);
       graphics.fillRect(x - 2, y - 2, barWidth + 4, 8);
       graphics.fillStyle(fillColor(ratio), 1);
@@ -431,7 +538,7 @@ export class WorldScene extends Phaser.Scene {
       tileX: Math.floor(player.x / this.tileSize),
       tileY: Math.floor(player.y / this.tileSize),
       color: player.color,
-    }));
+    })).filter(m => !this.roofs?.hiddenAt(m.tileX, m.tileY));
   }
 
   private drawViewport(x: number, y: number): number {
@@ -511,21 +618,69 @@ export class WorldScene extends Phaser.Scene {
         }
 
         const feature = chunk.features[ly * size + lx];
-        if (isPlaceable(feature)) {
+        const floor = this.world.floorAt(tx, ty);
+        if (floor) drawStamp(buildingFrame(floor, 0, hash), lx, ly, 0);
+        if (feature && (isWall(feature) || isDoor(feature))) {
+          this.drawBuilding(visuals, this.world, tx, ty, feature, hash);
+        } else if (feature === AssetKey.WoodPost) {
+          const foot = (ty + 1) * this.tileSize;
+          visuals.push(this.add.image((tx + 0.5) * this.tileSize, foot, feature)
+            .setOrigin(0.5, 1).setDepth(actorDepth(foot)));
+        } else if (feature === 'chest' || feature === 'workbench') {
           drawStamp(feature, lx, ly, 0);
         } else if (chunk.trees[ly * size + lx]) {
           visuals.push(...this.treeLayer.place(this, tx, ty, this.tileSize, hash));
-        } else {
+        } else if (!floor) {
           const floraKind = chunk.flora[ly * size + lx];
           if (floraKind) {
             drawStamp(FLORA_ASSET[floraKind], lx, ly, 0);
           }
+        }
+        if (this.world.rubbleAt(tx, ty)) {
+          const foot = (ty + 1) * this.tileSize;
+          // Keep walkable piles under the player, but above buried props.
+          const depth = feature === AssetKey.WoodPost ? actorDepth(foot) : 2;
+          const offset = feature ? 3 : (hash >>> 8) % 10;
+          visuals.push(this.add.image((tx + 0.5) * this.tileSize, foot - offset, AssetKey.Rubble)
+            .setOrigin(0.5, 1).setFlipX(!!(hash & 1)).setDepth(depth));
         }
       }
     }
 
     stamp.destroy();
     this.chunkVisuals.set(key, visuals);
+  }
+
+  private drawBuilding(visuals: ChunkVisuals, world: ChunkWorld, x: number, y: number, kind: string, hash: number) {
+    const size = this.tileSize;
+    const px = x * size;
+    const py = y * size;
+    const mask = wallMask(world.featureAt.bind(world), x, y);
+    // Continue the boards up to the 12 px wide side beam.
+    if (!world.floorAt(x, y)) {
+      for (const dx of [-1, 1]) {
+        const neighbor = world.floorAt(x + dx, y);
+        if (!neighbor) continue;
+        const edge = this.add.image(px, py, buildingFrame(neighbor, 0, hash))
+          .setOrigin(0).setDisplaySize(size, size)
+          .setCrop(dx < 0 ? 0 : 22, 0, 10, 32).setDepth(1);
+        visuals.push(edge);
+      }
+    }
+
+    // Side doors sit lower than the top beam. Extend the upper rail and
+    // trim the matching strip on the supporting wall below the doorway.
+    const sideDoor = kind.startsWith('wood-door-v');
+    const depth = actorDepth(py + size);
+    if (sideDoor) {
+      visuals.push(this.add.image(px, py - 22, 'wall/05')
+        .setOrigin(0).setCrop(0, 0, 32, 10).setDepth(depth));
+    }
+    const wall = this.add.image(px, py, buildingFrame(kind, mask))
+      .setOrigin(0, (sideDoor ? 12 : 22) / 64)
+      .setDisplaySize(size, size * 2).setDepth(depth);
+    if (world.featureAt(x, y - 1)?.startsWith('wood-door-v')) wall.setCrop(0, 10, 32, 54);
+    visuals.push(wall);
   }
 
   private cullFarChunks(tileX: number, tileY: number, keepRadiusChunks: number): void {

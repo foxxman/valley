@@ -41,3 +41,27 @@ test('negative coordinates and blocked terrain across the origin', () => {
   world.applyCell({x: 0, y: 0, layers: {tree: 'present'}});
   assert.equal(read()[18].free, false);
 });
+
+test('placement permits movement but suppresses world actions, menus still pause movement', async () => {
+  const {movementMode, isPlayPaused} = await import('../src/game/ui/pause');
+  const flags = new Set<string>();
+  const registry = {get: (key: string) => flags.has(key)};
+  assert.equal(movementMode(registry), 'normal');
+  flags.add('placing');
+  assert.equal(movementMode(registry), 'placing');
+  assert.equal(isPlayPaused(registry), true);
+  flags.add('inventoryOpen');
+  assert.equal(movementMode(registry), 'paused');
+});
+
+test('walking shifts placement at tile boundaries and recalculates hitbox even within one tile', () => {
+  const world = new ChunkWorld(1);
+  for (let x = -3; x <= 4; x++) world.applyCell({x,y:0,layers:{terrain:'grass',tree:null,flora:null}});
+  const read = (x: number) => placementCells(world, {x,y:16}, [], 32, 'wood-wall');
+  assert.deepEqual(read(-1)[13], {x:0,y:0,free:false});
+  assert.deepEqual(read(16)[13], {x:1,y:0,free:true});
+  assert.deepEqual(read(31)[13], {x:1,y:0,free:false});
+  assert.deepEqual(read(32)[13], {x:2,y:0,free:true});
+  assert.deepEqual(read(32)[11], {x:0,y:0,free:false});
+  assert.deepEqual(read(48)[11], {x:0,y:0,free:true});
+});

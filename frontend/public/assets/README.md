@@ -34,3 +34,13 @@ Source: Kenney Roguelike RPG / Characters (CC0).
 
 Autotile: `src/game/world/terrainVisual.ts`.
 Generation: `generate-chunk/`.
+
+## Wooden buildings (32 px grid)
+
+- `buildings/wall/00…15.png` — N=1, E=2, S=4, W=8. 00v is the vertical isolated wall.
+- `buildings/door/{h,v}_{closed,open}.png` — same 32×64 canvas as walls, offset −22 px from tile top.
+- `buildings/floor/{h,v}0…3.png` — 32×32, four variants per orientation.
+- `buildings/roof/` — 47 roof variants selected by adjacent edges and corners.
+- `buildings/roof-tile.png` — inventory and recipe icon.
+- `buildings/wood-post.png` — interior support and item icon.
+- `buildings/rubble.png` — walkable pile of recoverable roof tiles.

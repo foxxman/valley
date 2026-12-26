@@ -505,6 +505,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/games/{id}/actions/door": {
+            "post": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Открыть или закрыть соседнюю дверь",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Клетка и текущее состояние двери",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/doorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/doorResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_body, invalid_kind, not_in_reach",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "placement_blocked",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/games/{id}/actions/gather": {
             "post": {
                 "security": [
@@ -580,6 +655,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/games/{id}/actions/loot": {
+            "post": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Забрать черепицу из завала в пределах досягаемости",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Клетка с завалом",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cellRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gatherResult"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_body, not_in_reach",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "already_taken, bag_full",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/games/{id}/actions/place": {
             "post": {
                 "security": [
@@ -641,7 +791,82 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "placement_blocked, missing_item",
+                        "description": "placement_blocked, missing_item, roof_open, roof_door, roof_large, roof_covered, roof_unsupported, roof_materials",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/games/{id}/actions/remove-roof": {
+            "post": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Разобрать крышу над игроком с возвратом всей черепицы",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Клетка игрока",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/cellRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gatherResult"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_body, not_in_reach",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "already_taken, bag_full",
                         "schema": {
                             "$ref": "#/definitions/errorResponse"
                         }
@@ -716,7 +941,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "already_taken или bag_full",
+                        "description": "already_taken, chest_not_empty или bag_full",
                         "schema": {
                             "$ref": "#/definitions/errorResponse"
                         }
@@ -1156,6 +1381,21 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "cellRequest": {
+            "type": "object",
+            "required": [
+                "x",
+                "y"
+            ],
+            "properties": {
+                "x": {
+                    "type": "integer"
+                },
+                "y": {
+                    "type": "integer"
+                }
+            }
+        },
         "craft.Station": {
             "type": "object",
             "properties": {
@@ -1203,6 +1443,39 @@ const docTemplate = `{
                 "password": {
                     "type": "string",
                     "example": "password1"
+                }
+            }
+        },
+        "doorRequest": {
+            "type": "object",
+            "required": [
+                "kind",
+                "x",
+                "y"
+            ],
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "wood-door",
+                        "wood-door-v",
+                        "wood-door-open",
+                        "wood-door-v-open"
+                    ]
+                },
+                "x": {
+                    "type": "integer"
+                },
+                "y": {
+                    "type": "integer"
+                }
+            }
+        },
+        "doorResponse": {
+            "type": "object",
+            "properties": {
+                "cell": {
+                    "$ref": "#/definitions/mapCell"
                 }
             }
         },
@@ -1302,6 +1575,12 @@ const docTemplate = `{
                 },
                 "cell": {
                     "$ref": "#/definitions/mapCell"
+                },
+                "cells": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/mapCell"
+                    }
                 },
                 "slots": {
                     "type": "array",
@@ -1425,6 +1704,18 @@ const docTemplate = `{
             "properties": {
                 "kind": {
                     "type": "string",
+                    "enum": [
+                        "chest",
+                        "workbench",
+                        "wood-wall",
+                        "wood-wall-v",
+                        "wood-floor",
+                        "wood-floor-v",
+                        "wood-door",
+                        "wood-door-v",
+                        "wood-post",
+                        "roof-tile"
+                    ],
                     "example": "chest"
                 },
                 "slot": {
@@ -1527,6 +1818,21 @@ const docTemplate = `{
             "properties": {
                 "kind": {
                     "type": "string",
+                    "enum": [
+                        "tree",
+                        "stone",
+                        "wood-wall",
+                        "wood-wall-v",
+                        "wood-door",
+                        "wood-door-open",
+                        "wood-door-v",
+                        "wood-door-v-open",
+                        "wood-floor",
+                        "wood-floor-v",
+                        "workbench",
+                        "chest",
+                        "wood-post"
+                    ],
                     "example": "tree"
                 },
                 "x": {
@@ -1552,6 +1858,12 @@ const docTemplate = `{
                 },
                 "cell": {
                     "$ref": "#/definitions/mapCell"
+                },
+                "cells": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/mapCell"
+                    }
                 },
                 "slots": {
                     "type": "array",

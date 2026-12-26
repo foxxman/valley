@@ -145,6 +145,9 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 	}
 	s.mu.Unlock()
 
+	if point.ack != 0 {
+		s.send(client, "positionAck", env.Room, point.ack)
+	}
 	s.publish(env.Room, "moved", body, client)
 	return nil
 }
@@ -266,8 +269,9 @@ type snapshotBody struct {
 }
 
 type point struct {
-	x float64
-	y float64
+	ack uint32
+	x   float64
+	y   float64
 }
 
 func gameID(room string) (string, error) {
@@ -285,8 +289,9 @@ func decodePoint(raw json.RawMessage) (point, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var body struct {
-		X *float64 `json:"x"`
-		Y *float64 `json:"y"`
+		Ack uint32   `json:"ack,omitempty"`
+		X   *float64 `json:"x"`
+		Y   *float64 `json:"y"`
 	}
 	if err := decoder.Decode(&body); err != nil {
 		return point{}, ErrInvalidMessage
@@ -297,7 +302,7 @@ func decodePoint(raw json.RawMessage) (point, error) {
 	if body.X == nil || body.Y == nil || !validCoord(*body.X) || !validCoord(*body.Y) {
 		return point{}, ErrInvalidMessage
 	}
-	return point{x: *body.X, y: *body.Y}, nil
+	return point{x: *body.X, y: *body.Y, ack: body.Ack}, nil
 }
 
 func validCoord(value float64) bool {

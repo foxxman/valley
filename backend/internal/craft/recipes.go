@@ -17,6 +17,11 @@ type Recipe struct {
 	Ingredients     []Ingredient
 }
 
+func woodRecipe(slug string, wood, count int) Recipe {
+	return Recipe{Slug: slug, ResultSlug: slug, ResultQuantity: count, RequiredStation: Workbench,
+		Ingredients: []Ingredient{{Slug: "wood", Quantity: wood}}}
+}
+
 func Recipes() []Recipe {
 	return []Recipe{
 		{
@@ -32,6 +37,17 @@ func Recipes() []Recipe {
 			ResultSlug:     Workbench,
 			ResultQuantity: 1,
 			Ingredients:    []Ingredient{{Slug: "wood", Quantity: 4}},
+		},
+		woodRecipe("wood-wall", 2, 1),
+		woodRecipe("wood-floor", 1, 2),
+		woodRecipe("wood-door", 3, 1),
+		woodRecipe("wood-post", 2, 1),
+		{
+			RequiredStation: Workbench,
+			Slug:            "roof-tile",
+			ResultSlug:      "roof-tile",
+			ResultQuantity:  2,
+			Ingredients:     []Ingredient{{Slug: "stone", Quantity: 1}},
 		},
 	}
 }

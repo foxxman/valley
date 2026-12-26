@@ -2,7 +2,7 @@ import { freeCenter } from '../map/position';
 import Phaser from 'phaser';
 import { gameEnv } from '../env';
 import { AssetKey } from '../assets';
-import { isPlayPaused } from '../ui/pause';
+import { movementMode } from '../ui/pause';
 import type { ChunkWorld } from '../world/chunkWorld';
 import { SWIM_SPEED_FACTOR, swimStateAt } from './swim';
 import { AvatarPose } from '../visual/avatar';
@@ -61,31 +61,29 @@ export class Player {
   }
 
   update(deltaMs: number): void {
-    if (!isPlayPaused(this.sprite.scene.registry)) this.trackFacing();
+    const mode = movementMode(this.sprite.scene.registry);
+    const arrows = mode === 'normal' ? this.cursors : undefined;
+    if (mode !== 'paused') this.trackFacing(arrows);
     const swim = swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize);
-    this.move(deltaMs, swim.inWater);
+    if (mode !== 'paused') this.move(deltaMs, swim.inWater, arrows);
     this.pose.update(swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize), this.facing);
   }
 
-  private move(deltaMs: number, inWater: boolean): void {
-    if (isPlayPaused(this.sprite.scene.registry)) {
-      return;
-    }
-
+  private move(deltaMs: number, inWater: boolean, arrows?: Phaser.Types.Input.Keyboard.CursorKeys): void {
     const delta = deltaMs / 1000;
     let vx = 0;
     let vy = 0;
 
-    if (this.cursors.left?.isDown || this.wasd.left.isDown) {
+    if (arrows?.left?.isDown || this.wasd.left.isDown) {
       vx -= 1;
     }
-    if (this.cursors.right?.isDown || this.wasd.right.isDown) {
+    if (arrows?.right?.isDown || this.wasd.right.isDown) {
       vx += 1;
     }
-    if (this.cursors.up?.isDown || this.wasd.up.isDown) {
+    if (arrows?.up?.isDown || this.wasd.up.isDown) {
       vy -= 1;
     }
-    if (this.cursors.down?.isDown || this.wasd.down.isDown) {
+    if (arrows?.down?.isDown || this.wasd.down.isDown) {
       vy += 1;
     }
 
@@ -110,16 +108,16 @@ export class Player {
     }
   }
 
-  private trackFacing(): void {
+  private trackFacing(arrows?: Phaser.Types.Input.Keyboard.CursorKeys): void {
     const held: Array<{ key: Phaser.Input.Keyboard.Key | undefined; x: -1 | 0 | 1; y: -1 | 0 | 1 }> = [
       { key: this.wasd.left, x: -1, y: 0 },
-      { key: this.cursors.left, x: -1, y: 0 },
+      { key: arrows?.left, x: -1, y: 0 },
       { key: this.wasd.right, x: 1, y: 0 },
-      { key: this.cursors.right, x: 1, y: 0 },
+      { key: arrows?.right, x: 1, y: 0 },
       { key: this.wasd.up, x: 0, y: -1 },
-      { key: this.cursors.up, x: 0, y: -1 },
+      { key: arrows?.up, x: 0, y: -1 },
       { key: this.wasd.down, x: 0, y: 1 },
-      { key: this.cursors.down, x: 0, y: 1 },
+      { key: arrows?.down, x: 0, y: 1 },
     ];
     let latest = -1;
     let next = this.facingAxis;

@@ -15,6 +15,9 @@ import (
 )
 
 type MapService interface {
+	LootRubble(ctx context.Context, gameID, playerID string, x, y int) (gather.Result, error)
+	RemoveRoof(ctx context.Context, gameID, playerID string, x, y int) (gather.Result, error)
+	Door(ctx context.Context, gameID, playerID string, x, y int, kind string) (mapstate.Cell, error)
 	Place(ctx context.Context, gameID, playerID string, x, y, slot int, kind string) (gather.Result, error)
 	List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error)
 	Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.Result, error)
@@ -36,6 +39,7 @@ type cellBody struct {
 } //@name mapCell
 
 type gatherBody struct {
+	Cells    []cellBody          `json:"cells,omitempty"`
 	Capacity int                 `json:"capacity" example:"20"`
 	Slots    []inventorySlotBody `json:"slots"`
 	Cell     cellBody            `json:"cell"`
@@ -50,10 +54,11 @@ type gatherRequest struct {
 type strikeRequest struct {
 	X    int    `json:"x" example:"4"`
 	Y    int    `json:"y" example:"5"`
-	Kind string `json:"kind" example:"tree"`
+	Kind string `json:"kind" example:"tree" enums:"tree,stone,wood-wall,wood-wall-v,wood-door,wood-door-open,wood-door-v,wood-door-v-open,wood-floor,wood-floor-v,workbench,chest,wood-post"`
 } //@name strikeRequest
 
 type strikeBody struct {
+	Cells    []cellBody          `json:"cells,omitempty"`
 	Broken   bool                `json:"broken" example:"false"`
 	Capacity int                 `json:"capacity,omitempty" example:"20"`
 	Slots    []inventorySlotBody `json:"slots,omitempty"`
@@ -65,6 +70,9 @@ func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession,
 	mux.HandleFunc("GET /api/games/{id}/map", h.list)
 	mux.HandleFunc("POST /api/games/{id}/actions/gather", h.gather)
 	mux.HandleFunc("POST /api/games/{id}/actions/place", h.place)
+	mux.HandleFunc("POST /api/games/{id}/actions/door", h.door)
+	mux.HandleFunc("POST /api/games/{id}/actions/loot", h.lootRubble)
+	mux.HandleFunc("POST /api/games/{id}/actions/remove-roof", h.removeRoof)
 	mux.HandleFunc("POST /api/games/{id}/actions/strike", h.strike)
 }
 
@@ -151,17 +159,30 @@ func (h *mapHandler) gather(w http.ResponseWriter, r *http.Request) {
 	h.publishResult(w, gameID, result)
 }
 
-func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result gather.Result) {
-	cell := toCellBody(result.Cell)
+// A whole roof changes in one transaction. Broadcast its cells in one frame
+// so a client never renders half a collapse or overflows its send queue.
+func (h *mapHandler) publishCells(gameID string, update mapstate.Cell, extra []mapstate.Cell) (cellBody, []cellBody) {
+	cell := toCellBody(update)
 	room := presence.Room(gameID)
-	if env, err := realtime.NewEnvelope("map", room, cell); err == nil {
+	cells := toMapBody(extra).Cells
+	payload := struct {
+		cellBody
+		Cells []cellBody `json:"cells,omitempty"`
+	}{cell, cells}
+	if env, err := realtime.NewEnvelope("map", room, payload); err == nil {
 		h.publish.Publish(room, env, nil)
 	}
+	return cell, cells
+}
+
+func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result gather.Result) {
+	cell, cells := h.publishCells(gameID, result.Cell, result.Cells)
 	bag := toInventoryBody(result.Inventory)
 	writeJSON(w, http.StatusOK, gatherBody{
 		Capacity: bag.Capacity,
 		Slots:    bag.Slots,
 		Cell:     cell,
+		Cells:    cells,
 	})
 }
 
@@ -178,7 +199,7 @@ func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result 
 //	@Failure	400		{object}	errorBody	"invalid_body, invalid_kind или not_in_reach"
 //	@Failure	401		{object}	errorBody	"unauthorized"
 //	@Failure	404		{object}	errorBody	"game_not_found"
-//	@Failure	409		{object}	errorBody	"already_taken или bag_full"
+//	@Failure	409		{object}	errorBody	"already_taken, chest_not_empty или bag_full"
 //	@Failure	500		{object}	errorBody
 //	@Router		/api/games/{id}/actions/strike [post]
 func (h *mapHandler) strike(w http.ResponseWriter, r *http.Request) {
@@ -197,12 +218,8 @@ func (h *mapHandler) strike(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	cell := toCellBody(result.Cell)
-	room := presence.Room(gameID)
-	if env, err := realtime.NewEnvelope("map", room, cell); err == nil {
-		h.publish.Publish(room, env, nil)
-	}
-	response := strikeBody{Broken: result.Broken, Cell: cell}
+	cell, cells := h.publishCells(gameID, result.Cell, result.Cells)
+	response := strikeBody{Broken: result.Broken, Cell: cell, Cells: cells}
 	if result.Broken {
 		bag := toInventoryBody(result.Inventory)
 		response.Capacity = bag.Capacity
@@ -256,7 +273,7 @@ type placeRequest struct {
 	X    *int   `json:"x" binding:"required"`
 	Y    *int   `json:"y" binding:"required"`
 	Slot *int   `json:"slot" binding:"required" minimum:"0" maximum:"19"`
-	Kind string `json:"kind" binding:"required" example:"chest"`
+	Kind string `json:"kind" binding:"required" example:"chest" enums:"chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile"`
 } //@name placeRequest
 
 // place устанавливает предмет из выбранной ячейки.
@@ -271,7 +288,7 @@ type placeRequest struct {
 // @Failure 400 {object} errorBody "invalid_body, invalid_kind, not_in_reach"
 // @Failure 401 {object} errorBody
 // @Failure 404 {object} errorBody
-// @Failure 409 {object} errorBody "placement_blocked, missing_item"
+// @Failure 409 {object} errorBody "placement_blocked, missing_item, roof_open, roof_door, roof_large, roof_covered, roof_unsupported, roof_materials"
 // @Failure 500 {object} errorBody
 // @Router /api/games/{id}/actions/place [post]
 func (h *mapHandler) place(w http.ResponseWriter, r *http.Request) {
@@ -286,6 +303,110 @@ func (h *mapHandler) place(w http.ResponseWriter, r *http.Request) {
 	}
 	gameID := r.PathValue("id")
 	result, err := h.journal.Place(r.Context(), gameID, current.ID, *body.X, *body.Y, *body.Slot, body.Kind)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	h.publishResult(w, gameID, result)
+}
+
+type doorRequest struct {
+	X    *int   `json:"x" binding:"required"`
+	Y    *int   `json:"y" binding:"required"`
+	Kind string `json:"kind" binding:"required" enums:"wood-door,wood-door-v,wood-door-open,wood-door-v-open"`
+} //@name doorRequest
+
+type doorResponse struct {
+	Cell cellBody `json:"cell"`
+} //@name doorResponse
+
+// @Summary Открыть или закрыть соседнюю дверь
+// @Tags map
+// @Accept json
+// @Produce json
+// @Security AccessCookie
+// @Param id path string true "ID игры"
+// @Param body body doorRequest true "Клетка и текущее состояние двери"
+// @Success 200 {object} doorResponse
+// @Failure 400 {object} errorBody "invalid_body, invalid_kind, not_in_reach"
+// @Failure 401 {object} errorBody
+// @Failure 404 {object} errorBody
+// @Failure 409 {object} errorBody "placement_blocked"
+// @Failure 500 {object} errorBody
+// @Router /api/games/{id}/actions/door [post]
+func (h *mapHandler) door(w http.ResponseWriter, r *http.Request) {
+	current, ok := authenticate(w, r, h.sessions)
+	if !ok {
+		return
+	}
+	var body doorRequest
+	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.Kind == "" {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	gameID := r.PathValue("id")
+	result, err := h.journal.Door(r.Context(), gameID, current.ID, *body.X, *body.Y, body.Kind)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	cell, _ := h.publishCells(gameID, result, nil)
+	writeJSON(w, http.StatusOK, doorResponse{Cell: cell})
+}
+
+type cellRequest struct {
+	X *int `json:"x" binding:"required"`
+	Y *int `json:"y" binding:"required"`
+} //@name cellRequest
+
+// @Summary Забрать черепицу из завала в пределах досягаемости
+// @Tags map
+// @Accept json
+// @Produce json
+// @Security AccessCookie
+// @Param id path string true "ID игры"
+// @Param body body cellRequest true "Клетка с завалом"
+// @Success 200 {object} gatherBody
+// @Failure 400 {object} errorBody "invalid_body, not_in_reach"
+// @Failure 401 {object} errorBody
+// @Failure 404 {object} errorBody
+// @Failure 409 {object} errorBody "already_taken, bag_full"
+// @Failure 500 {object} errorBody
+// @Router /api/games/{id}/actions/loot [post]
+func (h *mapHandler) lootRubble(w http.ResponseWriter, r *http.Request) {
+	h.cellAction(w, r, h.journal.LootRubble)
+}
+
+// @Summary Разобрать крышу над игроком с возвратом всей черепицы
+// @Tags map
+// @Accept json
+// @Produce json
+// @Security AccessCookie
+// @Param id path string true "ID игры"
+// @Param body body cellRequest true "Клетка игрока"
+// @Success 200 {object} gatherBody
+// @Failure 400 {object} errorBody "invalid_body, not_in_reach"
+// @Failure 401 {object} errorBody
+// @Failure 404 {object} errorBody
+// @Failure 409 {object} errorBody "already_taken, bag_full"
+// @Failure 500 {object} errorBody
+// @Router /api/games/{id}/actions/remove-roof [post]
+func (h *mapHandler) removeRoof(w http.ResponseWriter, r *http.Request) {
+	h.cellAction(w, r, h.journal.RemoveRoof)
+}
+
+func (h *mapHandler) cellAction(w http.ResponseWriter, r *http.Request, action func(context.Context, string, string, int, int) (gather.Result, error)) {
+	player, ok := authenticate(w, r, h.sessions)
+	if !ok {
+		return
+	}
+	var body cellRequest
+	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil {
+		writeError(w, 400, "invalid_body")
+		return
+	}
+	gameID := r.PathValue("id")
+	result, err := action(r.Context(), gameID, player.ID, *body.X, *body.Y)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

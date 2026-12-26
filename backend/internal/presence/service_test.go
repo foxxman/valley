@@ -212,3 +212,19 @@ func decodeCode(t *testing.T, env realtime.Envelope) string {
 	}
 	return body.Code
 }
+
+func TestPlacementPositionAck(t *testing.T) {
+	svc, fox, _ := newRoom(t)
+	subscribe(t, svc, fox, 31, 32)
+	take(t, fox)
+	env := pointMessage(32, 32)
+	env.Payload = json.RawMessage(`{"x":32,"y":32,"ack":7}`)
+	if err := svc.position(context.Background(), fox, env); err != nil {
+		t.Fatal(err)
+	}
+	ack := take(t, fox)
+	x, y, ok := svc.Position(sampleGameID, fox.PlayerID())
+	if ack.Type != "positionAck" || string(ack.Payload) != "7" || !ok || x != 32 || y != 32 {
+		t.Fatal(ack, x, y, ok)
+	}
+}

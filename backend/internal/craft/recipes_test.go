@@ -27,3 +27,18 @@ func TestStationOnlyRecipe(t *testing.T) {
 		}
 	}
 }
+
+func TestRoofRecipes(t *testing.T) {
+	for _, tc := range []struct {
+		slug, material string
+		cost, count    int
+	}{
+		{"wood-post", "wood", 2, 1},
+		{"roof-tile", "stone", 1, 2},
+	} {
+		r, ok := Find(tc.slug)
+		if !ok || r.RequiredStation != Workbench || r.ResultSlug != tc.slug || r.ResultQuantity != tc.count || len(r.Ingredients) != 1 || r.Ingredients[0] != (Ingredient{Slug: tc.material, Quantity: tc.cost}) {
+			t.Fatalf("recipe %+v", r)
+		}
+	}
+}

@@ -13,6 +13,14 @@ func lockCell(ctx context.Context, tx pgx.Tx, gameID string, x, y int) error {
 }
 
 func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind string, base worldgen.Cell) (bool, error) {
+	if IsSupport(kind) {
+		if err := LockBuilding(ctx, tx, gameID); err != nil {
+			return false, err
+		}
+	}
+	if clear, err := Exposed(ctx, tx, gameID, x, y); err != nil || !clear {
+		return false, err
+	}
 	if err := lockCell(ctx, tx, gameID, x, y); err != nil {
 		return false, err
 	}
@@ -21,7 +29,7 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 		return false, err
 	}
 	defer rows.Close()
-	occupied := false
+	var feature, floor bool
 	for rows.Next() {
 		var layer string
 		var value *string
@@ -30,7 +38,14 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 		}
 		switch layer {
 		case LayerFeature:
-			occupied = value != nil
+			feature = value != nil
+		case LayerFloor:
+			floor = value != nil
+		case LayerRoof:
+			// A room may be reinforced, but a new partition would split a live roof.
+			if value != nil && boundary(kind) {
+				return false, nil
+			}
 		case LayerTerrain:
 			if value != nil {
 				base.Terrain = *value
@@ -47,9 +62,45 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 	if err := rows.Err(); err != nil {
 		return false, err
 	}
-	if occupied || base.Tree || (base.Terrain != "grass" && base.Terrain != "stone-shards") || (base.Flora != "" && base.Flora != "grass-1") {
+	layer := PlacementLayer(kind)
+	occupied := (layer == LayerFloor && floor) || (layer == LayerFeature && feature)
+	ground := base.Terrain == "grass" || base.Terrain == "stone-shards"
+	if occupied || base.Tree || !ground || (base.Flora != "" && base.Flora != "grass-1") {
 		return false, nil
 	}
-	err = upsertCell(ctx, tx, gameID, x, y, LayerFeature, &kind)
+	if kind == "wood-door" || kind == "wood-door-v" {
+		dx, dy := 1, 0
+		if kind == "wood-door-v" {
+			dx, dy = 0, 1
+		}
+		var supported bool
+		err = tx.QueryRow(ctx, `SELECT count(*)=2 FROM map_cells
+ WHERE game_id=$1 AND layer='feature' AND value IN ('wood-wall','wood-wall-v')
+ AND (x,y) IN (($2::int,$3::int),($4::int,$5::int))`, gameID, x-dx, y-dy, x+dx, y+dy).Scan(&supported)
+		if err != nil || !supported {
+			return false, err
+		}
+	}
+	err = upsertCell(ctx, tx, gameID, x, y, layer, &kind)
 	return err == nil, err
+}
+
+func PlacementLayer(kind string) string {
+	if kind == "wood-floor" || kind == "wood-floor-v" {
+		return LayerFloor
+	}
+	return LayerFeature
+}
+
+// ChangeDoor compares the observed state under the same cell lock as placement.
+// Two players opening a door concurrently cannot accidentally close it.
+func ChangeDoor(ctx context.Context, tx pgx.Tx, gameID string, x, y int, before, after string) (bool, error) {
+	if clear, err := Exposed(ctx, tx, gameID, x, y); err != nil || !clear {
+		return false, err
+	}
+	if err := lockCell(ctx, tx, gameID, x, y); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE map_cells SET value=$5 WHERE game_id=$1 AND x=$2 AND y=$3 AND layer='feature' AND value=$4`, gameID, x, y, before, after)
+	return tag.RowsAffected() == 1, err
 }

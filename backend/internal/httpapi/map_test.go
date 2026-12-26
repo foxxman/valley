@@ -363,3 +363,67 @@ func TestPlaceBroadcast(t *testing.T) {
 		t.Fatalf("unexpected payload %s", pub.env.Payload)
 	}
 }
+
+func (f *fakeMap) Door(ctx context.Context, g, p string, x, y int, kind string) (mapstate.Cell, error) {
+	return f.result.Cell, f.err
+}
+
+func TestDoorBroadcast(t *testing.T) {
+	kind := "wood-door-open"
+	journal := &fakeMap{result: gather.Result{Cell: mapstate.Cell{X: 0, Y: 1, Layers: map[string]*string{"feature": &kind}}}}
+	mux := http.NewServeMux()
+	pub := &fakePublish{}
+	RegisterMap(mux, journal, &fakeAuth{current: player.Player{ID: "user"}}, pub)
+	send := func() int {
+		return request(t, mux, http.MethodPost, "/api/games/world/actions/door", `{"x":0,"y":1,"kind":"wood-door"}`, map[string]string{accessCookie: "access-1"}).Code
+	}
+	if send() != 200 || pub.calls != 1 || pub.env.Type != "map" || pub.room != "game:world" {
+		t.Fatal("door event missing")
+	}
+	journal.err = gather.ErrBlocked
+	if send() != 409 || pub.calls != 1 {
+		t.Fatal("rejected action published")
+	}
+}
+
+func (f *fakeMap) LootRubble(ctx context.Context, g, p string, x, y int) (gather.Result, error) {
+	return f.Gather(ctx, g, p, x, y, "rubble")
+}
+
+func (f *fakeMap) RemoveRoof(ctx context.Context, g, p string, x, y int) (gather.Result, error) {
+	return f.Gather(ctx, g, p, x, y, "roof-tile")
+}
+
+func TestRoofBatchBroadcast(t *testing.T) {
+	tile := "roof-tile"
+	count := "3"
+	journal := &fakeMap{result: gather.Result{Cell: mapstate.Cell{X: 1, Y: 2, Layers: map[string]*string{"roof": &tile}},
+		Cells: []mapstate.Cell{{X: 2, Y: 2, Layers: map[string]*string{"roof": &tile}}}}}
+	mux := http.NewServeMux()
+	pub := &fakePublish{}
+	RegisterMap(mux, journal, &fakeAuth{current: player.Player{ID: "user"}}, pub)
+	check := func(path, body string, extra int) {
+		t.Helper()
+		before := pub.calls
+		r := request(t, mux, http.MethodPost, "/api/games/world/actions/"+path, body, map[string]string{accessCookie: "access-1"})
+		var payload struct {
+			cellBody
+			Cells []cellBody `json:"cells"`
+		}
+		var response struct {
+			Cell  cellBody   `json:"cell"`
+			Cells []cellBody `json:"cells"`
+		}
+		if r.Code != 200 || pub.calls != before+1 || pub.env.Type != "map" || pub.except != nil || pub.room != "game:world" || json.Unmarshal(pub.env.Payload, &payload) != nil || json.Unmarshal(r.Body.Bytes(), &response) != nil || len(payload.Cells) != extra || len(response.Cells) != extra || payload.X != response.Cell.X || len(payload.Layers) == 0 {
+			t.Fatalf("response %s event %s", r.Body, pub.env.Payload)
+		}
+	}
+	check("place", `{"x":1,"y":2,"slot":0,"kind":"roof-tile"}`, 1)
+	journal.result.Cell.Layers["roof"] = nil
+	journal.result.Cells[0].Layers["roof"] = nil
+	check("remove-roof", `{"x":1,"y":2}`, 1)
+	journal.strikeResult = gather.StrikeResult{Broken: true, Cell: mapstate.Cell{X: 1, Layers: map[string]*string{"feature": nil}}, Cells: []mapstate.Cell{{X: 2, Layers: map[string]*string{"roof": nil, "rubble": &count}}}}
+	check("strike", `{"x":1,"y":2,"kind":"wood-post"}`, 1)
+	journal.result = gather.Result{Cell: mapstate.Cell{X: 2, Layers: map[string]*string{"rubble": nil}}}
+	check("loot", `{"x":2,"y":0}`, 0)
+}

@@ -8,6 +8,13 @@ const knownCodes: Record<string, MapErrorCode> = {
   game_not_found: 'game_not_found',
   unauthorized: 'unauthorized',
   placement_blocked: 'placement_blocked',
+  chest_not_empty: 'chest_not_empty',
+  roof_open: 'roof_open',
+  roof_large: 'roof_large',
+  roof_door: 'roof_door',
+  roof_materials: 'roof_materials',
+  roof_unsupported: 'roof_unsupported',
+  roof_covered: 'roof_covered',
   missing_item: 'missing_item',
   already_taken: 'already_taken',
   bag_full: 'bag_full',
@@ -23,11 +30,13 @@ type ErrorPayload = {
 
 export type Gathered = Inventory & {
   cell: MapCell;
+  cells?: MapCell[];
 };
 
 export type Struck = {
   broken: boolean;
   cell: MapCell;
+  cells?: MapCell[];
   capacity?: number;
   slots?: Inventory['slots'];
 };
@@ -55,6 +64,23 @@ export function placeItem(gameId: string, body: { x: number; y: number; slot: nu
   });
 }
 
+export function lootRubble(gameId: string, x: number, y: number) {
+  return cellAction(gameId, 'loot', x, y);
+}
+
+export function removeRoof(gameId: string, x: number, y: number) {
+  return cellAction(gameId, 'remove-roof', x, y);
+}
+
+function cellAction(gameId: string, action: 'loot' | 'remove-roof', x: number, y: number) {
+  return send<Gathered>(`/api/games/${encodeURIComponent(gameId)}/actions/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({x, y}),
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
 export function gatherFlower(
   gameId: string,
   body: { x: number; y: number; kind: string },
@@ -63,6 +89,15 @@ export function gatherFlower(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  });
+}
+
+export function toggleDoor(gameId: string, body: { x: number; y: number; kind: string }) {
+  return send<{ cell: MapCell; cells?: never; capacity?: never; slots?: never }>(`/api/games/${encodeURIComponent(gameId)}/actions/door`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
   });
 }
 

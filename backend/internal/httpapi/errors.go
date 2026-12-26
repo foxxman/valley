@@ -11,6 +11,7 @@ import (
 	"game/backend/internal/game"
 	"game/backend/internal/gather"
 	"game/backend/internal/inventory"
+	"game/backend/internal/mapstate"
 )
 
 type apiFailure struct {
@@ -19,6 +20,12 @@ type apiFailure struct {
 }
 
 var serviceFailures = map[error]apiFailure{
+	gather.ErrRoofCovered:       {status: 409, code: "roof_covered"},
+	gather.ErrRoofUnsupported:   {status: 409, code: "roof_unsupported"},
+	gather.ErrRoofMaterials:     {status: 409, code: "roof_materials"},
+	gather.ErrRoofDoor:          {status: 409, code: "roof_door"},
+	gather.ErrRoofLarge:         {status: 409, code: "roof_large"},
+	gather.ErrRoofOpen:          {status: 409, code: "roof_open"},
 	auth.ErrInvalidLogin:        {status: http.StatusBadRequest, code: "invalid_login"},
 	auth.ErrInvalidPassword:     {status: http.StatusBadRequest, code: "invalid_password"},
 	auth.ErrLoginTaken:          {status: http.StatusConflict, code: "login_taken"},
@@ -31,6 +38,7 @@ var serviceFailures = map[error]apiFailure{
 	gather.ErrInvalidKind:       {status: http.StatusBadRequest, code: "invalid_kind"},
 	gather.ErrNotInReach:        {status: http.StatusBadRequest, code: "not_in_reach"},
 	gather.ErrAlreadyTaken:      {status: http.StatusConflict, code: "already_taken"},
+	mapstate.ErrChestNotEmpty:   {status: 409, code: "chest_not_empty"},
 	inventory.ErrChestMissing:   {status: 404, code: "chest_missing"},
 	inventory.ErrSlotChanged:    {status: 409, code: "slot_changed"},
 	inventory.ErrBagFull:        {status: 409, code: "storage_full"},
@@ -44,6 +52,13 @@ var serviceFailures = map[error]apiFailure{
 }
 
 var errorMessage = map[string]string{
+	"roof_covered":        "Комната уже накрыта",
+	"roof_unsupported":    "Добавьте опоры в отмеченных местах",
+	"roof_materials":      "Недостаточно черепицы",
+	"roof_door":           "Для крыши нужна дверь",
+	"roof_large":          "До 256 клеток внутри, не более 45 по каждой стороне",
+	"roof_open":           "Выберите клетку внутри замкнутой комнаты",
+	"chest_not_empty":     "Сначала освободите сундук",
 	"invalid_body":        "Некорректный запрос",
 	"invalid_login":       "Логин: 3–24 символа, латиница, цифры и подчёркивание",
 	"invalid_password":    "Пароль должен быть не короче 8 символов",

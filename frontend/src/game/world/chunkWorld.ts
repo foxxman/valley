@@ -1,4 +1,4 @@
-import { isPlaceable } from './features';
+import { blocksMovement, isDoor, isWall } from './features';
 import { contains, type Center } from '../map/window';
 import { supportsGenerator, GENERATOR_VERSION } from './version';
 import type { MapCell, MapLayers } from '../map/types';
@@ -95,6 +95,8 @@ export class ChunkWorld {
   /** Sparse journal. Survives `releaseFarChunks`. */
   private readonly overrides = new Map<string, MapLayers>();
 
+  private bounds?: { left: number; top: number; right: number; bottom: number };
+
   constructor(seed: number, chunkSize: number = DEFAULT_CHUNK_SIZE) {
     this.seed = seed;
     this.chunkSize = chunkSize;
@@ -154,15 +156,27 @@ export class ChunkWorld {
     for (const key of new Set([...next.keys(), ...this.overrides.keys()])) {
       const before = this.overrides.get(key);
       const after = next.get(key);
-      if (['tree', 'terrain', 'flora', 'feature'].every(k => before?.[k] === after?.[k])) continue;
+      if (['tree', 'terrain', 'flora', 'feature', 'floor', 'rubble'].every(k => before?.[k] === after?.[k])) continue;
       const [x, y] = key.split(',').map(Number);
-      const { cx, cy } = this.worldToChunk(x!, y!);
-      const id = chunkKey(cx, cy);
-      if (this.chunks.delete(id)) dirty.set(id, { cx, cy });
+      for (const { cx, cy } of this.affectedChunks(x!, y!)) {
+        const id = chunkKey(cx, cy);
+        if (this.chunks.delete(id)) dirty.set(id, { cx, cy });
+      }
     }
+    this.bounds = undefined;
     this.overrides.clear();
     for (const [key, layers] of next) this.overrides.set(key, layers);
     return [...dirty.values()];
+  }
+
+  // Wall connections and floor edges can straddle a chunk boundary.
+  affectedChunks(x: number, y: number): Center[] {
+    const result = new Map<string, Center>();
+    for (const [dx, dy] of [[0,0], [0,-1], [1,0], [0,1], [-1,0]] as const) {
+      const {cx, cy} = this.worldToChunk(x + dx, y + dy);
+      result.set(chunkKey(cx, cy), {cx, cy});
+    }
+    return [...result.values()];
   }
 
   /** Merge one cell. Applying the same patch twice leaves the same layers. */
@@ -174,6 +188,7 @@ export class ChunkWorld {
         stored[name] = value;
       }
     }
+    if ('feature' in cell.layers) this.bounds = undefined;
     this.overrides.set(key, stored);
 
     const located = this.worldToChunk(cell.x, cell.y);
@@ -191,10 +206,9 @@ export class ChunkWorld {
   damagedCells(): Array<{ x: number; y: number; remaining: number; max: number }> {
     const found: Array<{ x: number; y: number; remaining: number; max: number }> = [];
     for (const [key, layers] of this.overrides) {
-      if (layers.tree === null) {
-        continue;
-      }
-      const remaining = remainingDurability(layers.durability);
+      const exposedFloor = !layers.feature && layers.floor;
+      if (layers.tree === null && !layers.feature && !exposedFloor) continue;
+      const remaining = remainingDurability(exposedFloor ? layers.floor_durability : layers.durability);
       if (remaining === null) {
         continue;
       }
@@ -208,6 +222,7 @@ export class ChunkWorld {
 
   /** Полная прочность клетки: камень дольше дерева. Осколки сюда не входят. */
   private breakableMax(tileX: number, tileY: number): number {
+    if (this.featureAt(tileX, tileY) || this.floorAt(tileX, tileY)) return nodeDurability[NodeKind.Building];
     if (this.hasTreeAt(tileX, tileY)) {
       return nodeDurability[NodeKind.Tree];
     }
@@ -222,8 +237,44 @@ export class ChunkWorld {
    * player are already loaded, and a distant read must not force generation.
    */
   featureAt(tileX: number, tileY: number): string | null {
-    const { cx, cy, lx, ly } = this.worldToChunk(tileX, tileY);
-    return this.chunks.get(chunkKey(cx, cy))?.features[ly * this.chunkSize + lx] ?? null;
+    return this.overrides.get(`${tileX},${tileY}`)?.feature ?? null;
+  }
+
+  floorAt(tileX: number, tileY: number): string | null {
+    return this.overrides.get(`${tileX},${tileY}`)?.floor ?? null;
+  }
+
+  roofAt(tileX: number, tileY: number): string | null {
+    return this.overrides.get(`${tileX},${tileY}`)?.roof ?? null;
+  }
+
+  rubbleAt(tileX: number, tileY: number): string | null {
+    return this.overrides.get(`${tileX},${tileY}`)?.rubble ?? null;
+  }
+
+  /** Roof sprites have their own layer. Never generate terrain to find them. */
+  *roofCells(): IterableIterator<{ x: number; y: number }> {
+    for (const [key, cell] of this.overrides) {
+      if (!cell.roof) continue;
+      const [x, y] = key.split(',').map(Number);
+      yield { x, y };
+    }
+  }
+
+  /** Outside this box an interior flood cannot be enclosed by known walls. */
+  wallBounds() {
+    if (this.bounds) return this.bounds;
+    const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    for (const [key, cell] of this.overrides) {
+      if (!isWall(cell.feature) && !isDoor(cell.feature)) continue;
+      const [x, y] = key.split(',').map(Number);
+      box.left = Math.min(box.left, x);
+      box.right = Math.max(box.right, x);
+      box.top = Math.min(box.top, y);
+      box.bottom = Math.max(box.bottom, y);
+    }
+    this.bounds = box;
+    return box;
   }
 
   floraAt(tileX: number, tileY: number): FloraKind | null {
@@ -298,7 +349,7 @@ export class ChunkWorld {
     if (!TILE_WALKABLE[this.getTileAt(tileX, tileY)]) {
       return false;
     }
-    return !this.hasTreeAt(tileX, tileY) && !isPlaceable(this.featureAt(tileX, tileY));
+    return !this.hasTreeAt(tileX, tileY) && !blocksMovement(this.featureAt(tileX, tileY));
   }
 
   ensureChunksAround(tileX: number, tileY: number, radiusChunks: number): Array<{ cx: number; cy: number; created: boolean }> {

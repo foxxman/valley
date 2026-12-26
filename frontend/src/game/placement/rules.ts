@@ -1,3 +1,4 @@
+import { isWall, isDoor, supportsDoor } from '../world/features';
 import type { ChunkWorld } from '../world/chunkWorld';
 import type { Position } from '../map/position';
 import { TileType } from '../world/tiles';
@@ -20,20 +21,28 @@ export function moveIndex(index: number, code: string, count: number, columns: n
   return next < 0 || next >= count ? index : next;
 }
 
-export function placementCells(world: ChunkWorld, player: Position, others: Position[], size: number) {
+export function placementCells(world: ChunkWorld, player: Position, others: Position[], size: number, kind = '') {
+  const floor = kind === 'wood-floor' || kind === 'wood-floor-v';
+  const door = kind === 'wood-door' || kind === 'wood-door-v';
   const cx = Math.floor(player.x / size);
   const cy = Math.floor(player.y / size);
   const players = [player, ...others];
   return Array.from({ length: side * side }, (_, i) => {
     const x = cx + i % side - radius;
     const y = cy + Math.floor(i / side) - radius;
+    const feature = world.featureAt(x, y);
+    if (kind === 'roof-tile') {
+      return {x, y, free: !isWall(feature) && !isDoor(feature) && !world.roofAt(x, y)};
+    }
     const terrain = world.getTileAt(x, y);
     const flora = world.floraAt(x, y);
-    const free = (x !== cx || y !== cy)
+    const free = (floor || x !== cx || y !== cy)
       && (terrain === TileType.Grass || terrain === TileType.StoneShards)
-      && !world.hasTreeAt(x, y) && !world.featureAt(x, y)
+      && !world.hasTreeAt(x, y) && !world.rubbleAt(x, y) && !(floor ? world.floorAt(x, y) : feature)
+      && (!(door || isWall(kind)) || !world.roofAt(x, y))
+      && (!door || supportsDoor(world.featureAt.bind(world), x, y, kind.endsWith('-v')))
       && (!flora || flora === FloraKind.Grass1)
-      && !players.some(p => Math.abs(p.x / size - (x + 0.5)) <= 0.8 && Math.abs(p.y / size - (y + 0.5)) <= 0.8);
+      && (floor || !players.some(p => Math.abs(p.x / size - (x + 0.5)) <= 0.8 && Math.abs(p.y / size - (y + 0.5)) <= 0.8));
     return { x, y, free };
   });
 }

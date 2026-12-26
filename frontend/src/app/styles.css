@@ -456,3 +456,23 @@ input {
   .storage-pair .inventory-grid { gap: 2px; }
   .storage-panel .inventory-cell { padding: 0; }
 }
+
+.placement-grid button { position: relative; min-height: 0; }
+.placement-grid img.tall {
+  position: absolute;
+  inset: -68.75% 0 auto;
+  height: 200%;
+  pointer-events: none;
+  opacity: .85;
+}
+.placement-hud { max-width: 96vw; box-sizing: border-box; }
+.placement-hud .actions { flex-wrap: wrap; justify-content: center; }
+.placement-grid img.side-door { top: -37.5%; }
+
+.roof-preview { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.roof-preview i { position: absolute; background: #6af39569; box-shadow: inset 0 0 0 1px #9dffc8; }
+.roof-preview i.unsupported {
+  background: repeating-linear-gradient(135deg, #c82b29dd 0 5px, #ff795bbb 5px 10px);
+  box-shadow: inset 0 0 0 2px #ffdf91;
+}
+.placement-grid.roof-grid .free { background: transparent; }

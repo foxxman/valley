@@ -1,7 +1,12 @@
-import { ASSET_URLS, AssetKey } from '../assets';
+import { ASSET_URLS, AssetKey, buildingUrl } from '../assets';
 
 /** Known item icons. A missing key leaves the cell labeled with the item name. */
 const itemIcons: Record<string, string> = {
+  [AssetKey.WoodPost]: ASSET_URLS[AssetKey.WoodPost],
+  [AssetKey.RoofTile]: ASSET_URLS[AssetKey.RoofTile],
+  'wood-wall': buildingUrl('wall/00'),
+  'wood-door': buildingUrl('door/h_closed'),
+  'wood-floor': buildingUrl('floor/h0'),
   [AssetKey.Flower0]: ASSET_URLS[AssetKey.Flower0],
   [AssetKey.Flower1]: ASSET_URLS[AssetKey.Flower1],
   [AssetKey.Flower2]: ASSET_URLS[AssetKey.Flower2],

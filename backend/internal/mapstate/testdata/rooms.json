@@ -1,0 +1,15 @@
+[
+  {"name":"one tile", "rows":["#D#","#@#","###"], "area":1},
+  {"name":"L shape with concave corner", "rows":["##D###","#@...#","#..###","#..#  ","####  "], "area":8},
+  {"name":"one cell passage", "rows":["##D####","#..#..#","#@....#","#..#..#","#######"], "area":13},
+  {"name":"isolated wall inside", "rows":["##D##","#@..#","#.#.#","#...#","#####"], "area":8},
+  {"name":"open internal door separates rooms", "rows":["#######","#..#..#","#@.O.R#","#..#..#","#######"], "area":6},
+  {"name":"diagonal gap", "rows":[" #D#","#@.#","#..#","####"], "area":4},
+  {"name":"gap on side", "rows":["##D#","#@. ","#..#","####"], "error":"roof_open"},
+  {"name":"post cannot seal a gap", "rows":["##D#","#@.P","#..#","####"], "error":"roof_open"},
+  {"name":"diagonal door is insufficient", "rows":["D###","#@.#","#..#","####"], "error":"roof_door"},
+  {"name":"overlap beyond start", "rows":["##D##","#@.R#","#####"], "error":"roof_covered"},
+  {"name":"support at distance three", "rows":["####D####","#@......#","#.......#","#.P.....#","#.......#","#.......#","#.......#","#.......#","#########"], "area":49},
+  {"name":"support at distance four", "rows":["####D####","#@......#","#.P.....#","#.......#","#.......#","#.......#","#.......#","#.......#","#########"], "error":"roof_unsupported"},
+  {"name":"furniture does not support", "rows":["####D####","#@......#","#.......#","#.......#","#..CB...#","#.......#","#.......#","#.......#","#########"], "error":"roof_unsupported"}
+]

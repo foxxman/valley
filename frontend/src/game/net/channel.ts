@@ -32,10 +32,11 @@ type ChannelOptions = {
   onPresence: (view: PresenceView) => void;
   onSubscribed: () => void;
   onChest: (x: number, y: number) => void;
-  onMap: (cell: MapCell) => void;
+  onMap: (cell: MapCell, cells?: MapCell[]) => void;
 };
 
 export type GameChannel = {
+  syncPosition: (x: number, y: number) => Promise<boolean>;
   move: (x: number, y: number) => void;
   close: () => void;
 };
@@ -61,6 +62,8 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
   let socket: WebSocket | null = null;
   let closed = false;
   let replaced = false;
+  let sequence = 0;
+  let pending: { id: number; finish: (ok: boolean) => void } | undefined;
   let retry = 0;
   let retryTimer = 0;
 
@@ -160,6 +163,10 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
       if (message.room && message.room !== room) {
         return;
       }
+      if (message.type === 'positionAck') {
+        if (pending && message.payload === pending.id) pending.finish(true);
+        return;
+      }
       if (message.type === 'chest') {
         const cell = message.payload as {x: number; y: number} | null;
         if (cell && Number.isInteger(cell.x) && Number.isInteger(cell.y)) onChest(cell.x, cell.y);
@@ -167,8 +174,12 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
       }
       if (message.type === 'map') {
         const cell = readMapCell(message.payload);
-        if (cell) {
-          onMap(cell);
+        if (!cell) return;
+        const extra = (message.payload as {cells?: unknown}).cells;
+        if (extra === undefined) onMap(cell);
+        else if (Array.isArray(extra)) {
+          const cells = extra.map(readMapCell);
+          if (cells.every((c): c is MapCell => c !== null)) onMap(cell, cells);
         }
         return;
       }
@@ -179,6 +190,7 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
       if (socket !== next) {
         return;
       }
+      pending?.finish(false);
       remotes.clear();
       selfColor = null;
       emit();
@@ -193,6 +205,25 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
   connect();
 
   return {
+    // An HTTP placement can overtake a movement packet on the socket.
+    syncPosition(x, y) {
+      const active = socket;
+      if (active?.readyState !== WebSocket.OPEN) return Promise.resolve(false);
+      pending?.finish(false);
+      place.x = x;
+      place.y = y;
+      const id = ++sequence;
+      return new Promise<boolean>(resolve => {
+        const finish = (ok: boolean) => {
+          window.clearTimeout(timer);
+          pending = undefined;
+          resolve(ok);
+        };
+        const timer = window.setTimeout(() => finish(false), 3000);
+        pending = {id, finish};
+        active.send(JSON.stringify({type: 'position', room, payload: {x, y, ack: id}}));
+      });
+    },
     move(nextX, nextY) {
       place.x = nextX;
       place.y = nextY;
@@ -202,6 +233,7 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
       socket.send(JSON.stringify({ type: 'position', room, payload: { x: nextX, y: nextY } }));
     },
     close() {
+      pending?.finish(false);
       closed = true;
       notify = () => undefined;
       window.clearTimeout(retryTimer);

@@ -8,5 +8,10 @@ type FlagRegistry = {
 };
 
 export function isPlayPaused(registry: FlagRegistry): boolean {
-  return registry.get(storageOpen) === true || registry.get(placementKey) === true || registry.get(inventoryOpenKey) === true || registry.get(craftOpenKey) === true;
+  return movementMode(registry) !== 'normal';
+}
+
+export function movementMode(registry: FlagRegistry) {
+  if (registry.get(storageOpen) || registry.get(inventoryOpenKey) || registry.get(craftOpenKey)) return 'paused';
+  return registry.get(placementKey) ? 'placing' : 'normal';
 }

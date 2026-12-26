@@ -18,6 +18,9 @@ export const AssetKey = {
   ItemStone: 'stone',
   Chest: 'chest',
   Workbench: 'workbench',
+  WoodPost: 'wood-post',
+  RoofTile: 'roof-tile',
+  Rubble: 'rubble',
   Player: 'player',
 } as const;
 
@@ -42,5 +45,19 @@ export const ASSET_URLS: Record<AssetKey, string> = {
   [AssetKey.ItemStone]: '/assets/items/stone.png',
   [AssetKey.Workbench]: '/assets/items/workbench.png',
   [AssetKey.Chest]: '/assets/items/chest.png',
+  [AssetKey.WoodPost]: '/assets/buildings/wood-post.png',
+  [AssetKey.RoofTile]: '/assets/buildings/roof-tile.png',
+  [AssetKey.Rubble]: '/assets/buildings/rubble.png',
   [AssetKey.Player]: '/assets/player.png',
 };
+
+export const buildingTextures = [
+  ...Array.from({length: 16}, (_, i) => 'wall/' + String(i).padStart(2, '0')),
+  'wall/00v',
+  ...['h', 'v'].flatMap(axis => [
+    'door/' + axis + '_open', 'door/' + axis + '_closed',
+    ...Array.from({length: 4}, (_, i) => 'floor/' + axis + i),
+  ]),
+];
+
+export const buildingUrl = (key: string) => `/assets/buildings/${key}.png`;

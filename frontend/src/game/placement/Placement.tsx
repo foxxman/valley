@@ -1,12 +1,19 @@
+import { RoofPreview, roofStatus } from '../roof/Preview';
+import type { RoofPlan } from '../roof/plan';
 import { useEffect, useRef, useState } from 'react';
 import type Phaser from 'phaser';
 import type { InventorySlot } from '../inventory/types';
+import { buildingUrl } from '../assets';
+import { buildingFrame, isBuildingItem } from '../world/features';
 import { itemIconUrl } from '../inventory/icons';
 import { placeItem, type Gathered } from '../map/api';
 import { moveIndex, placementBridge, placementChanged, side, type placementCells } from './rules';
 
 export type PlacementBridge = {
-  read: () => {
+  syncPosition: () => Promise<boolean>;
+  plan: (x: number, y: number) => RoofPlan;
+  mask: (x: number, y: number) => number;
+  read: (kind: string) => {
     cells: ReturnType<typeof placementCells>;
     left: number;
     top: number;
@@ -15,13 +22,21 @@ export type PlacementBridge = {
   apply: (result: Gathered) => void;
 };
 
-type Props = { game: Phaser.Game; gameId: string; slot: InventorySlot; close: () => void };
+type Props = { game: Phaser.Game; gameId: string; slot: InventorySlot; available?: number; close: () => void };
 
-export function Placement({ game, gameId, slot, close }: Props) {
+export function Placement({ game, gameId, slot, available = slot.quantity, close }: Props) {
   const bridge: PlacementBridge = game.registry.get(placementBridge);
-  const [board, setBoard] = useState(bridge.read);
+  const slug = slot.item.slug;
+  const building = isBuildingItem(slug);
+  const roof = slug === 'roof-tile';
+  const post = slug === 'wood-post';
+  const [vertical, setVertical] = useState(false);
+  const [remaining, setRemaining] = useState(slot.quantity);
+  const kind = vertical ? slug + '-v' : slug;
+  const [board, setBoard] = useState(() => bridge.read(kind));
   const [selected, select] = useState(() => {
     const below = Math.floor(board.cells.length / 2) + side;
+    if (roof && board.cells[below - side].free) return below - side;
     return board.cells[below].free ? below : Math.max(0, board.cells.findIndex(c => c.free));
   });
   const [error, setError] = useState('');
@@ -29,10 +44,18 @@ export function Placement({ game, gameId, slot, close }: Props) {
   const pending = useRef(false);
   const alive = useRef(true);
   const target = board.cells[selected];
+  const plan = roof ? bridge.plan(target.x, target.y) : null;
+  const allowed = target.free && (!plan || (!plan.error && available >= plan.cells.length));
+
+  const hint = plan ? roofStatus(plan, available) : target.free
+    ? 'WASD — идти · Стрелки или мышь — выбрать клетку'
+    : slug === 'wood-door' ? 'Нужен проём между двумя стенами' : 'Клетка занята';
+  const tall = post || slug === 'wood-wall' || slug === 'wood-door';
+  const previewClass = kind === 'wood-door-v' ? 'tall side-door' : tall ? 'tall' : '';
 
   useEffect(() => {
     alive.current = true;
-    const refresh = () => setBoard(bridge.read());
+    const refresh = () => setBoard(bridge.read(kind));
     game.events.on(placementChanged, refresh);
     game.scale.on('resize', refresh);
     refresh();
@@ -41,7 +64,7 @@ export function Placement({ game, gameId, slot, close }: Props) {
       game.events.off(placementChanged, refresh);
       game.scale.off('resize', refresh);
     };
-  }, [game, bridge]);
+  }, [game, bridge, kind]);
 
   function choose(index: number) {
     if (pending.current) return;
@@ -49,19 +72,70 @@ export function Placement({ game, gameId, slot, close }: Props) {
     setError('');
   }
 
+  function rotate() {
+    if (pending.current || !building) return;
+    setVertical(!vertical);
+    setBoard(bridge.read(vertical ? slug : slug + '-v'));
+    setError('');
+  }
+
   async function confirm() {
-    if (!target.free || pending.current) return;
+    if (pending.current || !allowed) return;
+    const current = bridge.read(kind);
+    setBoard(current);
+    const cell = current.cells[selected];
+    if (!cell.free) return;
+    if (plan && (target.x !== cell.x || target.y !== cell.y)) {
+      setError('Проверьте новое положение крыши');
+      return;
+    }
     pending.current = true;
     setBusy(true);
-    const result = await placeItem(gameId, { x: target.x, y: target.y, slot: slot.index, kind: slot.item.slug });
-    if (!alive.current) return;
-    if (result.ok) {
+    setError('');
+    try {
+      const synced = await bridge.syncPosition();
+      if (!alive.current) return;
+      const fresh = bridge.read(kind);
+      setBoard(fresh);
+      if (!synced) {
+        setError('Нет связи с сервером. Попробуйте ещё раз');
+        return;
+      }
+      // Keep the world coordinates selected at keydown, even if WASD is held.
+      const available = fresh.cells.find(c => c.x === cell.x && c.y === cell.y);
+      if (!available?.free) {
+        setError(available ? 'Клетка уже занята' : 'Клетка за пределами сетки');
+        return;
+      }
+      if (plan) {
+        const preview = bridge.plan(cell.x, cell.y);
+        if (preview.error || preview.cells.length !== plan.cells.length) {
+          setError('Комната изменилась. Проверьте площадь крыши');
+          return;
+        }
+      }
+      const result = await placeItem(gameId, { x: cell.x, y: cell.y, slot: slot.index, kind });
+      if (!alive.current) return;
+      if (!result.ok) {
+        setError(result.code === 'unknown' ? 'Нет ответа. Проверьте рюкзак после повторного входа' : result.message);
+        return;
+      }
       bridge.apply(result.data);
-      close();
-    } else {
-      setError(result.code === 'unknown' ? 'Нет ответа. Проверьте рюкзак после повторного входа' : result.message);
+      const stack = result.data.slots?.find(s => s.index === slot.index && s.item.slug === slug);
+      if (!stack || (!building && !post)) {
+        close();
+        return;
+      }
+      setRemaining(stack.quantity);
+      const next = bridge.read(kind);
+      setBoard(next);
+      if (!next.cells[selected].free) {
+        const index = next.cells.findIndex((c, i) => i > selected && c.free);
+        if (index >= 0) select(index);
+      }
+    } finally {
       pending.current = false;
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -69,7 +143,9 @@ export function Placement({ game, gameId, slot, close }: Props) {
     function handle(event: KeyboardEvent) {
       const code = event.code;
       if (code.startsWith('Arrow')) choose(moveIndex(selected, code, board.cells.length, side));
-      else if (code === 'Escape') {
+      else if (code === 'KeyR' && building) {
+        if (!event.repeat) rotate();
+      } else if (code === 'Escape') {
         if (!pending.current) close();
       } else if (code === 'KeyE' || code === 'Enter') {
         if (!event.repeat) void confirm();
@@ -83,21 +159,28 @@ export function Placement({ game, gameId, slot, close }: Props) {
 
   return (
     <div className="placement" role="dialog" aria-label={`Размещение · ${slot.item.name}`}>
-      <div className="placement-grid" style={{ left: board.left, top: board.top,
+      {plan && <RoofPreview plan={plan} left={board.left - board.cells[0].x * board.size}
+        top={board.top - board.cells[0].y * board.size} size={board.size} />}
+      <div className={roof ? 'placement-grid roof-grid' : 'placement-grid'} style={{ left: board.left, top: board.top,
         gridTemplateColumns: `repeat(${side}, ${board.size}px)`, gridAutoRows: board.size }}>
         {board.cells.map(({ x, y, free }, i) =>
           <button type="button" key={i} aria-label={`${x}, ${y} · ${free ? 'свободно' : 'занято'}`}
             aria-pressed={selected === i} className={free ? 'free' : 'blocked'}
             onClick={() => choose(i)}>
-            {selected === i && free && <img src={itemIconUrl(slot.item.iconKey)} alt="" />}
+            {selected === i && free && <img className={previewClass}
+              src={building ? buildingUrl(buildingFrame(kind, bridge.mask(x, y))) : itemIconUrl(slot.item.iconKey)} alt="" />}
             {!free && i !== Math.floor(board.cells.length / 2) && '×'}
           </button>)}
       </div>
       <div className="placement-hud">
-        <strong>{slot.item.name} · {target.x}, {target.y}</strong>
-        <span role="status">{busy ? 'Установка…' : error || (!target.free ? 'Клетка занята' : 'Выберите клетку стрелками или мышью')}</span>
+        <strong>{plan ? `Черепица · в рюкзаке ${available}${!plan.error || plan.error === 'roof_unsupported' ? ' · нужно ' + plan.cells.length : ''}` :
+          `${slot.item.name} × ${remaining} · ${target.x}, ${target.y}`}</strong>
+        <span role="status">{busy ? 'Установка…' : error || hint}</span>
         <div className="actions">
-          <button type="button" disabled={busy || !target.free} onClick={confirm}>Разместить · E</button>
+          {building && <button type="button" disabled={busy} onClick={rotate}>
+            {vertical ? '↕' : '↔'} Повернуть · R
+          </button>}
+          <button type="button" disabled={busy || !allowed} onClick={confirm}>{roof ? 'Накрыть комнату' : 'Разместить'} · E</button>
           <button type="button" disabled={busy} onClick={close}>Отмена · Esc</button>
         </div>
       </div>

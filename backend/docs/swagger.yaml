@@ -1,5 +1,15 @@
 basePath: /
 definitions:
+  cellRequest:
+    properties:
+      x:
+        type: integer
+      "y":
+        type: integer
+    required:
+    - x
+    - "y"
+    type: object
   craft.Station:
     properties:
       x:
@@ -34,6 +44,29 @@ definitions:
       password:
         example: password1
         type: string
+    type: object
+  doorRequest:
+    properties:
+      kind:
+        enum:
+        - wood-door
+        - wood-door-v
+        - wood-door-open
+        - wood-door-v-open
+        type: string
+      x:
+        type: integer
+      "y":
+        type: integer
+    required:
+    - kind
+    - x
+    - "y"
+    type: object
+  doorResponse:
+    properties:
+      cell:
+        $ref: '#/definitions/mapCell'
     type: object
   errorResponse:
     properties:
@@ -102,6 +135,10 @@ definitions:
         type: integer
       cell:
         $ref: '#/definitions/mapCell'
+      cells:
+        items:
+          $ref: '#/definitions/mapCell'
+        type: array
       slots:
         items:
           $ref: '#/definitions/inventorySlot'
@@ -181,6 +218,17 @@ definitions:
   placeRequest:
     properties:
       kind:
+        enum:
+        - chest
+        - workbench
+        - wood-wall
+        - wood-wall-v
+        - wood-floor
+        - wood-floor-v
+        - wood-door
+        - wood-door-v
+        - wood-post
+        - roof-tile
         example: chest
         type: string
       slot:
@@ -256,6 +304,20 @@ definitions:
   strikeRequest:
     properties:
       kind:
+        enum:
+        - tree
+        - stone
+        - wood-wall
+        - wood-wall-v
+        - wood-door
+        - wood-door-open
+        - wood-door-v
+        - wood-door-v-open
+        - wood-floor
+        - wood-floor-v
+        - workbench
+        - chest
+        - wood-post
         example: tree
         type: string
       x:
@@ -275,6 +337,10 @@ definitions:
         type: integer
       cell:
         $ref: '#/definitions/mapCell'
+      cells:
+        items:
+          $ref: '#/definitions/mapCell'
+        type: array
       slots:
         items:
           $ref: '#/definitions/inventorySlot'
@@ -628,6 +694,54 @@ paths:
       summary: Создать по рецепту
       tags:
       - craft
+  /api/games/{id}/actions/door:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Клетка и текущее состояние двери
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/doorRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/doorResponse'
+        "400":
+          description: invalid_body, invalid_kind, not_in_reach
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "409":
+          description: placement_blocked
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Открыть или закрыть соседнюю дверь
+      tags:
+      - map
   /api/games/{id}/actions/gather:
     post:
       consumes:
@@ -676,6 +790,54 @@ paths:
       summary: Собрать цветок
       tags:
       - map
+  /api/games/{id}/actions/loot:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Клетка с завалом
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/cellRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/gatherResult'
+        "400":
+          description: invalid_body, not_in_reach
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "409":
+          description: already_taken, bag_full
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Забрать черепицу из завала в пределах досягаемости
+      tags:
+      - map
   /api/games/{id}/actions/place:
     post:
       consumes:
@@ -712,7 +874,8 @@ paths:
           schema:
             $ref: '#/definitions/errorResponse'
         "409":
-          description: placement_blocked, missing_item
+          description: placement_blocked, missing_item, roof_open, roof_door, roof_large,
+            roof_covered, roof_unsupported, roof_materials
           schema:
             $ref: '#/definitions/errorResponse'
         "500":
@@ -722,6 +885,54 @@ paths:
       security:
       - AccessCookie: []
       summary: Разместить предмет в квадрате 5×5
+      tags:
+      - map
+  /api/games/{id}/actions/remove-roof:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Клетка игрока
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/cellRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/gatherResult'
+        "400":
+          description: invalid_body, not_in_reach
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "409":
+          description: already_taken, bag_full
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Разобрать крышу над игроком с возвратом всей черепицы
       tags:
       - map
   /api/games/{id}/actions/strike:
@@ -760,7 +971,7 @@ paths:
           schema:
             $ref: '#/definitions/errorResponse'
         "409":
-          description: already_taken или bag_full
+          description: already_taken, chest_not_empty или bag_full
           schema:
             $ref: '#/definitions/errorResponse'
         "500":

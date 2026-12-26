@@ -10,7 +10,7 @@ import { loadInventory } from './inventory/api';
 import { InventoryModal, type InventoryView } from './inventory/InventoryModal';
 import { inventoryOpenKey } from './inventory/open';
 import { StorageModal } from './storage/StorageModal';
-import { storageOpen } from './storage/rules';
+import { storageOpen, objectBuried } from './storage/rules';
 import { Placement } from './placement/Placement';
 import { placementKey, placementBridge } from './placement/rules';
 import type { Inventory, InventorySlot } from './inventory/types';
@@ -93,6 +93,20 @@ export function GamePage() {
     gameRef.current?.registry.set(craftOpenKey, false);
     setCraftOpen(false);
   };
+  useEffect(() => {
+    const runtime = gameRef.current;
+    if (!runtime || (!storage && !craftOpen)) return;
+    const buried = ({x, y}: Position) => {
+      if (station?.x === x && station.y === y) closeCraftRef.current();
+      if (storage?.nearby.some(c => c.x === x && c.y === y)) {
+        runtime.registry.set(storageOpen, false);
+        setStorage(null);
+      }
+    };
+    runtime.events.on(objectBuried, buried);
+    return () => { runtime.events.off(objectBuried, buried); };
+  }, [storage, station, craftOpen]);
+
   const replaceInventory = useCallback((next: Inventory) => {
     setInventory({
       status: 'ready',
@@ -292,6 +306,8 @@ export function GamePage() {
           setPlacing(slot);
         }} />}
       {placing && gameRef.current && <Placement game={gameRef.current} gameId={game.id} slot={placing}
+        available={inventory.status === 'ready' ? inventory.inventory.slots.reduce((n,s) =>
+          n + (s.item.slug === placing.item.slug ? s.quantity : 0), 0) : placing.quantity}
         close={() => {
           gameRef.current?.registry.set(placementKey, false);
           setPlacing(null);

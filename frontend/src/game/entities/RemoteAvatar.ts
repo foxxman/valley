@@ -67,6 +67,11 @@ export class RemoteAvatar {
     this.label.setPosition(this.sprite.x, this.sprite.y - this.tileSize * 0.6);
   }
 
+  setVisible(visible: boolean): void {
+    this.sprite.setVisible(visible);
+    this.label.setVisible(visible);
+  }
+
   destroy(): void {
     this.sprite.destroy();
     this.label.destroy();

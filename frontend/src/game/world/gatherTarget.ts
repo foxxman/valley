@@ -1,4 +1,4 @@
-import { isPlaceable } from './features';
+import { isDoor, isWall } from './features';
 import { FloraKind } from './flora';
 import { NodeKind } from './nodes';
 import { TileType } from './tiles';
@@ -38,6 +38,9 @@ export const ActionKind = {
   Gather: 'gather',
   Strike: 'strike',
   Open: 'open',
+  Door: 'door',
+  Loot: 'loot',
+  RemoveRoof: 'remove-roof',
 } as const;
 
 export type ActionKind = (typeof ActionKind)[keyof typeof ActionKind];
@@ -49,6 +52,23 @@ export type ActionTarget = {
   kind: string;
 };
 
+export function buildingName(kind: string): string | null {
+  if (kind === 'wood-post') return 'столб';
+  if (isWall(kind)) return 'стену';
+  if (isDoor(kind)) return 'дверь';
+  if (kind === 'wood-floor' || kind === 'wood-floor-v') return 'пол';
+  if (kind === 'chest') return 'сундук';
+  if (kind === 'workbench') return 'верстак';
+  return null;
+}
+
+// X targets only the exposed layer of the tile directly ahead.
+export function dismantleTarget(x: number, y: number, feature: string | null, floor: string | null, rubble?: string | null): ActionTarget | null {
+  if (rubble) return null;
+  const kind = feature ?? floor;
+  return kind && buildingName(kind) ? {action: ActionKind.Strike, x, y, kind} : null;
+}
+
 /** Дерево или сплошной камень по взгляду важнее цветка: на эти клетки встать нельзя. */
 export function actionTarget(
   floraAt: (x: number, y: number) => FloraKind | null,
@@ -58,13 +78,19 @@ export function actionTarget(
   tileY: number,
   facing: { x: number; y: number },
   featureAt: (x: number, y: number) => string | null,
+  rubbleAt?: (x: number, y: number) => string | null,
 ): ActionTarget | null {
   const aheadX = tileX + facing.x;
   const aheadY = tileY + facing.y;
+  if (rubbleAt?.(aheadX, aheadY)) return { action: ActionKind.Loot, x: aheadX, y: aheadY, kind: 'rubble' };
   const feature = featureAt(aheadX, aheadY);
-  if (isPlaceable(feature)) {
+  if (feature && isDoor(feature)) {
+    return { action: ActionKind.Door, x: aheadX, y: aheadY, kind: feature };
+  }
+  if (feature === 'workbench' || feature === 'chest') {
     return { action: ActionKind.Open, x: aheadX, y: aheadY, kind: feature };
   }
+  if (rubbleAt?.(tileX, tileY)) return { action: ActionKind.Loot, x: tileX, y: tileY, kind: 'rubble' };
   if (hasTreeAt(aheadX, aheadY)) {
     return { action: ActionKind.Strike, x: aheadX, y: aheadY, kind: NodeKind.Tree };
   }

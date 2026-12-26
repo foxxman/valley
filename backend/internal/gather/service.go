@@ -48,6 +48,7 @@ type Presence interface {
 type Result struct {
 	Inventory inventory.Inventory
 	Cell      mapstate.Cell
+	Cells     []mapstate.Cell // Further map patches committed by the same action.
 }
 
 // StrikeResult is one blow. Inventory is set only when Broken is true.
@@ -55,6 +56,7 @@ type StrikeResult struct {
 	Broken    bool
 	Inventory inventory.Inventory
 	Cell      mapstate.Cell
+	Cells     []mapstate.Cell // Further map patches committed by the same action.
 }
 
 type Service struct {
@@ -114,6 +116,13 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	clear, err := mapstate.Exposed(ctx, tx, gameID, x, y)
+	if err != nil {
+		return Result{}, err
+	}
+	if !clear {
+		return Result{}, ErrBlocked
+	}
 	claim, err := s.cells.ClaimFlora(ctx, tx, gameID, x, y)
 	if err != nil {
 		return Result{}, err
@@ -181,12 +190,34 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	structural := mapstate.IsSupport(kind)
+	if structural {
+		if err := mapstate.LockBuilding(ctx, tx, gameID); err != nil {
+			return StrikeResult{}, err
+		}
+	}
+	clear, err := mapstate.Exposed(ctx, tx, gameID, x, y)
+	if err != nil {
+		return StrikeResult{}, err
+	}
+	if !clear {
+		return StrikeResult{}, ErrBlocked
+	}
 	hit, err := s.cells.Hit(ctx, tx, gameID, x, y, node.Max, handDamage, node.Target)
 	if err != nil {
 		return StrikeResult{}, err
 	}
 	if hit.Gone {
 		return StrikeResult{}, ErrAlreadyTaken
+	}
+
+	var extra []mapstate.Cell
+
+	if hit.Broken && structural {
+		extra, err = mapstate.Collapse(ctx, tx, gameID, x, y, kind)
+		if err != nil {
+			return StrikeResult{}, err
+		}
 	}
 
 	var slots []inventory.Slot
@@ -212,32 +243,33 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	}
 
 	cell := brokenNode(x, y, node.Target)
-	if !hit.Broken {
-		cell = damagedNode(x, y, hit.Remaining)
+	if len(extra) > 0 && extra[0].X == x && extra[0].Y == y {
+		// A post may occupy the first roof cell. Publish its changes together.
+		for layer, value := range extra[0].Layers {
+			cell.Layers[layer] = value
+		}
+		extra = extra[1:]
 	}
-	result := StrikeResult{Broken: hit.Broken, Cell: cell}
+	if !hit.Broken {
+		cell = damagedNode(x, y, hit.Remaining, node.Target)
+	}
+	result := StrikeResult{Broken: hit.Broken, Cell: cell, Cells: extra}
 	if hit.Broken {
 		result.Inventory = inventory.Inventory{Capacity: inventory.Capacity, Slots: slots}
 	}
 	return result, nil
 }
 
-func damagedNode(x, y, remaining int) mapstate.Cell {
+func damagedNode(x, y, remaining int, target mapstate.Node) mapstate.Cell {
 	text := strconv.Itoa(remaining)
 	return mapstate.Cell{
 		X:      x,
 		Y:      y,
-		Layers: map[string]*string{mapstate.LayerDurability: &text},
+		Layers: map[string]*string{target.DamageLayer(): &text},
 	}
 }
 
 func brokenNode(x, y int, target mapstate.Node) mapstate.Cell {
-	return mapstate.Cell{
-		X: x,
-		Y: y,
-		Layers: map[string]*string{
-			target.Layer:             target.ClearedValue,
-			mapstate.LayerDurability: nil,
-		},
-	}
+	layers := map[string]*string{target.Layer: target.ClearedValue, target.DamageLayer(): nil}
+	return mapstate.Cell{X: x, Y: y, Layers: layers}
 }

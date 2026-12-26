@@ -59,7 +59,7 @@ function mount(t: TestContext) {
   };
 }
 
-test('inventory limits placement to chest and workbench, supports keyboard, cancel and click', async (t) => {
+test('inventory supports chest and workbench placement, supports keyboard, cancel and click', async (t) => {
   const { render, key, click } = mount(t);
   const placed: number[] = [];
   await render(<InventoryModal view={inventory} onPlace={(s) => placed.push(s.index)} onClose={noop} />);
@@ -89,7 +89,7 @@ test('placement cancellation and blocked cells send nothing, confirmation uses s
   const posts = [],
     applied = [];
   let closed = 0;
-  const bridge = { read: () => ({ cells, left: 0, top: 0, size: 32 }), apply: (data) => applied.push(data) };
+  const bridge = { syncPosition: async () => true, read: () => ({ cells, left: 0, top: 0, size: 32 }), apply: (data) => applied.push(data) };
   const game = { events: new EventEmitter(), scale: new EventEmitter(), registry: { get: () => bridge } };
   install('fetch', async (url, init) => {
     posts.push([url, JSON.parse(init.body)]);
@@ -262,3 +262,146 @@ test('chest shortcuts transfer one, a stack or between chests and block a full d
     { from: '1,0', to: '-1,0', slot: 0, itemId: 'wood', expected: 3, quantity: 3 },
   ]);
 });
+
+test('placement refreshes after movement and keeps the confirmed tile during position sync', async t => {
+  const {render, key, install} = mount(t);
+  let cx = 0;
+  let acknowledge: (ok: boolean) => void;
+  const bridge = {
+    mask: () => 0,
+    apply: noop,
+    syncPosition: () => new Promise<boolean>(resolve => { acknowledge = resolve; }),
+    read: () => ({
+      cells: Array.from({length:25}, (_,i) => ({x:cx+i%5-2, y:Math.floor(i/5)-2, free:i!==12})),
+      left:0, top:0, size:32,
+    }),
+  };
+  const game = {events:new EventEmitter(), scale:new EventEmitter(), registry:{get:()=>bridge}};
+  const posts = [];
+  install('fetch', async (_,init) => {
+    posts.push(JSON.parse(init.body));
+    return Response.json({slots:[]});
+  });
+  await render(<Placement game={game} gameId="g" slot={slot('wood-wall',4)} close={noop}/>);
+  cx = 2;
+  await act(async () => { game.events.emit('placementChanged'); });
+  await key('ArrowRight');
+  assert.match(document.querySelector('.placement-hud strong')!.textContent!, /3, 1/);
+  await key('KeyE');
+  assert.equal(posts.length,0);
+  cx = 3;
+  await act(async () => { acknowledge(true); });
+  assert.deepEqual(posts,[{x:3,y:1,slot:4,kind:'wood-wall'}]);
+});
+
+test('only the matching server acknowledgement releases a placement, disconnect cancels it', async t => {
+  const {install} = mount(t);
+  let socket;
+  const sent = [];
+  install('WebSocket', class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(data) { sent.push(JSON.parse(data)); }
+    close() {}
+  });
+  const channel = openGameChannel({
+    gameId:'g', selfId:'p', x:0, y:0,
+    onPresence:noop, onMap:noop, onSubscribed:noop, onChest:noop,
+  });
+  const first = channel.syncPosition(32, 64);
+  assert.deepEqual(sent[0], {type:'position', room:'game:g', payload:{x:32,y:64,ack:1}});
+  const ack = (n: number) => socket.onmessage({data:JSON.stringify({type:'positionAck',room:'game:g',payload:n})});
+  ack(1);
+  assert.equal(await first, true);
+  const second = channel.syncPosition(48, 64);
+  ack(1);
+  socket.onclose();
+  assert.equal(await second, false);
+  channel.close();
+});
+
+test('roof preview disables unsupported areas and spends across stacks when supported', async t => {
+  const {render, install, key} = mount(t);
+  const cells = Array.from({length:25}, (_,i)=>({x:i%5,y:Math.floor(i/5),free:true}));
+  let unsupported = true;
+  const bridge = {
+    syncPosition:async()=>true, apply:noop, read:()=>({cells, left:0,top:0,size:32}),
+    plan:()=>({cells,unsupported:unsupported ? [cells[3]] : [],error:unsupported ? 'roof_unsupported':null}),
+  };
+  const game = {events:new EventEmitter(),scale:new EventEmitter(),registry:{get:()=>bridge}};
+  const posts = [];
+  install('fetch', async (_,init) => {
+    posts.push(JSON.parse(init.body));
+    return Response.json({slots:[],cell:{x:2,y:2,layers:{roof:'roof-tile'}}});
+  });
+  const dialog = (available:number)=><Placement game={game} gameId="g" slot={slot('roof-tile',2,7)}
+    available={available} close={noop}/>;
+  await render(dialog(27));
+  assert.equal(document.querySelectorAll('.roof-preview .unsupported').length,1);
+  await key('KeyE');
+  unsupported=false;
+  await render(dialog(7));
+  await key('KeyE');
+  assert.equal(posts.length,0);
+  await render(dialog(27));
+  await key('KeyE');
+  assert.deepEqual(posts,[{x:2,y:2,slot:2,kind:'roof-tile'}]);
+});
+
+test('room broadcast applies the collapse and its rubble as one batch to a second player', t => {
+  const {install} = mount(t);
+  let socket;
+  install('WebSocket', class { constructor(){socket=this;} close(){} });
+  const updates = [];
+  const channel = openGameChannel({gameId:'g', selfId:'observer', x:1, y:1, onPresence:noop,
+    onChest:noop, onSubscribed:noop, onMap:(cell,extra)=>updates.push([cell,...(extra ?? [])])});
+  const cell = {x:1,y:0,layers:{feature:null}};
+  const cells = [{x:1,y:1,layers:{roof:null,rubble:'1'}},{x:2,y:1,layers:{roof:null,rubble:'1'}}];
+  const send = (room:string,payload:unknown)=>socket.onmessage({data:JSON.stringify({type:'map',room,payload})});
+  send('game:another',{...cell,cells});
+  send('game:g',{...cell,cells:[cells[0],null]});
+  send('game:g',{...cell,cells});
+  assert.deepEqual(updates,[[cell,...cells]]);
+  channel.close();
+});
+
+for (const change of ['area','support','covered','disconnected','moved','stable']) {
+  test('roof confirmation waits for position and rechecks the room: ' + change, async t => {
+    const {render,install,key} = mount(t);
+    let finish!: (ok:boolean) => void;
+    const sync = new Promise<boolean>(resolve => {finish=resolve;});
+    let changed = false;
+    let requests = 0, applied = 0, closed = 0, synchronizations = 0;
+    const cells = Array.from({length:25},(_,i)=>({x:i%5,y:Math.floor(i/5),free:true}));
+    const bridge = {
+      syncPosition:()=>{synchronizations++;return sync;},
+      read:()=>({
+        cells:cells.map(c=>({...c,x:c.x+(changed && change==='moved'?5:0),
+          free:!(changed && change==='covered' && c.x===2 && c.y===2)})),
+        left:0,top:0,size:32,
+      }),
+      plan:()=>({
+        cells:changed && change==='area'?cells.slice(1):cells,
+        unsupported:[],error:changed && change==='support'?'roof_unsupported':null,
+      }),
+      apply:()=>{applied++;},
+    };
+    const game = {events:new EventEmitter(),scale:new EventEmitter(),registry:{get:()=>bridge}};
+    install('fetch',async (_,init)=>{
+      requests++;
+      assert.deepEqual(JSON.parse(init.body),{x:2,y:2,slot:3,kind:'roof-tile'});
+      return Response.json({capacity:20,slots:[],cell:{x:2,y:2,layers:{roof:'roof-tile'}}});
+    });
+    await render(<Placement game={game} gameId="g" slot={slot('roof-tile',3,25)} close={()=>{closed++;}}/>);
+    await key('KeyR');
+    await key('KeyE');
+    await key('KeyE');
+    assert.equal(synchronizations,1);
+    assert.equal(requests,0);
+    changed = true;
+    await act(async()=>{finish(change!=='disconnected');});
+    const expected = change==='stable'?1:0;
+    assert.deepEqual([requests,applied,closed],[expected,expected,expected]);
+  });
+}

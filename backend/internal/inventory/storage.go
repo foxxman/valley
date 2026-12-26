@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sort"
 
+	"game/backend/internal/mapstate"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -39,8 +41,15 @@ func LockChests(ctx context.Context, tx pgx.Tx, gameID string, chests ...*Chest)
 		if c == nil {
 			continue
 		}
+		clear, err := mapstate.Exposed(ctx, tx, gameID, c.X, c.Y)
+		if err != nil {
+			return err
+		}
+		if !clear {
+			return ErrChestMissing
+		}
 		var ok bool
-		err := tx.QueryRow(ctx, `SELECT TRUE FROM map_cells WHERE game_id=$1 AND x=$2 AND y=$3
+		err = tx.QueryRow(ctx, `SELECT TRUE FROM map_cells WHERE game_id=$1 AND x=$2 AND y=$3
     AND layer='feature' AND value='chest' FOR UPDATE`, gameID, c.X, c.Y).Scan(&ok)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrChestMissing

@@ -35,11 +35,31 @@ type stackPlacement struct {
 // The advisory lock is taken before the slot read: FOR UPDATE locks nothing
 // when the bag is empty, so two grants by the same player could both insert slot 0.
 func (r *Repository) Grant(ctx context.Context, tx pgx.Tx, gameID, playerID, slug string, quantity int) error {
+	_, err := grant(ctx, tx, gameID, playerID, slug, quantity, false)
+	return err
+}
+
+// GrantUpTo adds only what fits. The caller keeps the unclaimed remainder.
+func GrantUpTo(ctx context.Context, tx pgx.Tx, gameID, playerID, slug string, quantity int) (int, error) {
+	return grant(ctx, tx, gameID, playerID, slug, quantity, true)
+}
+
+func availableSpace(slots []Slot, itemID string, maxStack int) int {
+	space := (Capacity - len(slots)) * maxStack
+	for _, slot := range slots {
+		if slot.Item.ID == itemID {
+			space += max(0, maxStack-slot.Quantity)
+		}
+	}
+	return space
+}
+
+func grant(ctx context.Context, tx pgx.Tx, gameID, playerID, slug string, quantity int, partial bool) (int, error) {
 	if quantity < 1 {
-		return fmt.Errorf("grant quantity %d", quantity)
+		return 0, fmt.Errorf("grant quantity %d", quantity)
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, gameID, playerID); err != nil {
-		return fmt.Errorf("lock bag: %w", err)
+		return 0, fmt.Errorf("lock bag: %w", err)
 	}
 
 	var itemID string
@@ -50,17 +70,23 @@ func (r *Repository) Grant(ctx context.Context, tx pgx.Tx, gameID, playerID, slu
 		WHERE slug = $1
 	`, slug).Scan(&itemID, &maxStack)
 	if err != nil {
-		return fmt.Errorf("find item %s: %w", slug, err)
+		return 0, fmt.Errorf("find item %s: %w", slug, err)
 	}
 
 	slots, err := listSlots(ctx, tx, gameID, playerID, true)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
+	if partial {
+		quantity = min(quantity, availableSpace(slots, itemID, maxStack))
+		if quantity == 0 {
+			return 0, ErrBagFull
+		}
+	}
 	placements, err := planGrant(slots, itemID, maxStack, quantity)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, place := range placements {
 		if place.insert {
@@ -68,7 +94,7 @@ func (r *Repository) Grant(ctx context.Context, tx pgx.Tx, gameID, playerID, slu
 				INSERT INTO inventory_slots (game_id, player_id, slot_index, item_id, quantity)
 				VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5)
 			`, gameID, playerID, place.index, itemID, place.add); err != nil {
-				return fmt.Errorf("insert slot: %w", err)
+				return 0, fmt.Errorf("insert slot: %w", err)
 			}
 			continue
 		}
@@ -79,13 +105,13 @@ func (r *Repository) Grant(ctx context.Context, tx pgx.Tx, gameID, playerID, slu
 				AND quantity + $4 <= $5
 		`, gameID, playerID, place.index, place.add, maxStack)
 		if err != nil {
-			return fmt.Errorf("stack item: %w", err)
+			return 0, fmt.Errorf("stack item: %w", err)
 		}
 		if tag.RowsAffected() != 1 {
-			return ErrBagFull
+			return 0, ErrBagFull
 		}
 	}
-	return nil
+	return quantity, nil
 }
 
 // planGrant fills existing stacks of itemID, then empty slots.
