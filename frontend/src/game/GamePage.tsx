@@ -15,6 +15,7 @@ import { CraftModal, type RecipeView } from './craft/CraftModal';
 import { craftOpenKey } from './craft/open';
 import { loadMap } from './map/api';
 import type { MapCell } from './map/types';
+import { supportsGenerator } from './world/version';
 import { mountGame } from './mountGame';
 
 type JournalState =
@@ -100,6 +101,9 @@ export function GamePage() {
       if (!result.ok) {
         setGame(null);
         setError(result.message);
+      } else if (!supportsGenerator(result.data.generatorVersion)) {
+        setGame(null);
+        setError('Версия мира не поддерживается. Обновите клиент игры.');
       } else {
         setGame(result.data);
         setError('');

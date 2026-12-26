@@ -10,6 +10,7 @@ export type Game = {
   name: string;
   owner: GameOwner;
   worldSeed: number;
+  generatorVersion: number;
   createdAt: string;
   updatedAt: string;
 };

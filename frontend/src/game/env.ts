@@ -8,7 +8,7 @@ function readNumber(value: string | undefined, fallback: number): number {
 }
 
 export const gameEnv = {
-  tileSize: readNumber(import.meta.env.VITE_TILE_SIZE, 32),
-  chunkSize: readNumber(import.meta.env.VITE_CHUNK_SIZE, 16),
+  tileSize: 32,
+  chunkSize: 16,
   playerSpeed: readNumber(import.meta.env.VITE_PLAYER_SPEED, 160),
 } as const;

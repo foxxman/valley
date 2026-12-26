@@ -26,12 +26,13 @@ type PlayerSession interface {
 }
 
 type gameBody struct {
-	ID        string     `json:"id" example:"3f1c2a0e-7b4d-4e1a-9c2f-6d8e0a1b2c3d"`
-	Name      string     `json:"name" example:"Северная долина"`
-	Owner     playerBody `json:"owner"`
-	WorldSeed int64      `json:"worldSeed" example:"42"`
-	CreatedAt time.Time  `json:"createdAt" example:"2026-01-02T15:04:05Z"`
-	UpdatedAt time.Time  `json:"updatedAt" example:"2026-01-02T15:04:05Z"`
+	ID               string     `json:"id" example:"3f1c2a0e-7b4d-4e1a-9c2f-6d8e0a1b2c3d"`
+	Name             string     `json:"name" example:"Северная долина"`
+	Owner            playerBody `json:"owner"`
+	GeneratorVersion int        `json:"generatorVersion" example:"1"`
+	WorldSeed        int64      `json:"worldSeed" example:"42"`
+	CreatedAt        time.Time  `json:"createdAt" example:"2026-01-02T15:04:05Z"`
+	UpdatedAt        time.Time  `json:"updatedAt" example:"2026-01-02T15:04:05Z"`
 } //@name game
 
 type gameListBody struct {
@@ -254,11 +255,12 @@ func parseOptionalSeed(raw json.RawMessage) (*int64, error) {
 
 func toGameBody(item game.Game) gameBody {
 	return gameBody{
-		ID:        item.ID,
-		Name:      item.Name,
-		Owner:     playerBody{ID: item.OwnerID, Login: item.OwnerLogin},
-		WorldSeed: item.WorldSeed,
-		CreatedAt: item.CreatedAt,
-		UpdatedAt: item.UpdatedAt,
+		ID:               item.ID,
+		Name:             item.Name,
+		Owner:            playerBody{ID: item.OwnerID, Login: item.OwnerLogin},
+		WorldSeed:        item.WorldSeed,
+		GeneratorVersion: item.GeneratorVersion,
+		CreatedAt:        item.CreatedAt,
+		UpdatedAt:        item.UpdatedAt,
 	}
 }

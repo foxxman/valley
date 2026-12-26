@@ -25,13 +25,14 @@ var (
 var idPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type Game struct {
-	ID         string
-	Name       string
-	OwnerID    string
-	OwnerLogin string
-	WorldSeed  int64
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID               string
+	Name             string
+	OwnerID          string
+	OwnerLogin       string
+	WorldSeed        int64
+	GeneratorVersion int
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func ValidWorldSeed(seed int64) bool {

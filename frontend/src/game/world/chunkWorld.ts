@@ -1,3 +1,4 @@
+import { supportsGenerator, GENERATOR_VERSION } from './version';
 import type { MapCell, MapLayers } from '../map/types';
 import { generateChunkTerrain } from './generate-chunk';
 import { FloraKind } from './flora';
@@ -21,6 +22,7 @@ export type ChunkData = {
 /** Serializable world state — ready for future save/load. */
 export type WorldSnapshot = {
   seed: number;
+  generatorVersion?: number;
   chunkSize: number;
   chunks: ReadonlyArray<{
     cx: number;
@@ -97,6 +99,9 @@ export class ChunkWorld {
   }
 
   static fromSnapshot(snapshot: WorldSnapshot): ChunkWorld {
+    if (snapshot.generatorVersion !== undefined && !supportsGenerator(snapshot.generatorVersion)) {
+      throw new Error('Unsupported world generator');
+    }
     const world = new ChunkWorld(snapshot.seed, snapshot.chunkSize);
     for (const chunk of snapshot.chunks) {
       const key = chunkKey(chunk.cx, chunk.cy);
@@ -116,6 +121,7 @@ export class ChunkWorld {
   toSnapshot(): WorldSnapshot {
     return {
       seed: this.seed,
+      generatorVersion: GENERATOR_VERSION,
       chunkSize: this.chunkSize,
       chunks: [...this.chunks.values()].map((chunk) => ({
         cx: chunk.cx,

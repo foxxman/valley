@@ -251,3 +251,9 @@ func (f *fakeGames) Rename(_ context.Context, actorID, gameID, name string) (gam
 var _ PlayerSession = (*fakeAuth)(nil)
 var _ GameService = (*fakeGames)(nil)
 var _ AuthService = (*fakeAuth)(nil)
+
+func TestGameBodyPreservesGeneratorVersion(t *testing.T) {
+	if got := toGameBody(game.Game{GeneratorVersion: 2}); got.GeneratorVersion != 2 {
+		t.Fatalf("lost version: %+v", got)
+	}
+}

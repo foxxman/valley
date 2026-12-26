@@ -11,7 +11,7 @@ import (
 )
 
 const gameColumns = `
-	g.id::text, g.name, g.owner_id::text, p.login, g.world_seed, g.created_at, g.updated_at
+	g.id::text, g.name, g.owner_id::text, p.login, g.world_seed, g.generator_version, g.created_at, g.updated_at
 `
 
 type Repository struct {
@@ -27,7 +27,7 @@ func (r *Repository) Create(ctx context.Context, ownerID, name string, worldSeed
 		WITH created AS (
 			INSERT INTO games (name, owner_id, world_seed)
 			VALUES ($1, $2::uuid, $3)
-			RETURNING id, name, owner_id, world_seed, created_at, updated_at
+			RETURNING id, name, owner_id, world_seed, generator_version, created_at, updated_at
 		)
 		SELECT `+gameColumns+`
 		FROM created g
@@ -96,7 +96,7 @@ func (r *Repository) UpdateName(ctx context.Context, id, name string) (Game, err
 			UPDATE games
 			SET name = $2, updated_at = now()
 			WHERE id = $1::uuid
-			RETURNING id, name, owner_id, world_seed, created_at, updated_at
+			RETURNING id, name, owner_id, world_seed, generator_version, created_at, updated_at
 		)
 		SELECT `+gameColumns+`
 		FROM updated g
@@ -117,6 +117,7 @@ func scanGame(row pgx.Row) (Game, error) {
 		&found.OwnerID,
 		&found.OwnerLogin,
 		&found.WorldSeed,
+		&found.GeneratorVersion,
 		&found.CreatedAt,
 		&found.UpdatedAt,
 	)
