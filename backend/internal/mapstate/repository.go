@@ -123,8 +123,7 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	if maxDurability < 1 || damage < 1 || node.Layer == "" {
 		return Hit{}, fmt.Errorf("hit durability %d damage %d layer %q", maxDurability, damage, node.Layer)
 	}
-	lockKey := fmt.Sprintf("cell:%d,%d", x, y)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, gameID, lockKey); err != nil {
+	if err := lockCell(ctx, tx, gameID, x, y); err != nil {
 		return Hit{}, fmt.Errorf("lock cell: %w", err)
 	}
 

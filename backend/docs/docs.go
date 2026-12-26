@@ -491,7 +491,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "missing_ingredients или bag_full",
+                        "description": "missing_ingredients, bag_full или station_required",
                         "schema": {
                             "$ref": "#/definitions/errorResponse"
                         }
@@ -580,6 +580,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/games/{id}/actions/place": {
+            "post": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "map"
+                ],
+                "summary": "Разместить предмет в квадрате 5×5",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Клетка, индекс ячейки и вид предмета",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/placeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gatherResult"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid_body, invalid_kind, not_in_reach",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "placement_blocked, missing_item",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/games/{id}/actions/strike": {
             "post": {
                 "security": [
@@ -642,6 +717,153 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "already_taken или bag_full",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/games/{id}/actions/transfer": {
+            "post": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "description": "from и to — bag или координаты x,y. expected — исходное количество в выбранной ячейке.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "inventory"
+                ],
+                "summary": "Перенос между рюкзаком и сундуком или двумя сундуками",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Перенос",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/transferRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/transferResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/games/{id}/chests/{x}/{y}": {
+            "get": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "inventory"
+                ],
+                "summary": "Содержимое соседнего сундука",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "X клетки",
+                        "name": "x",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Y клетки",
+                        "name": "y",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/inventory"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/errorResponse"
                         }
@@ -934,12 +1156,26 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "craft.Station": {
+            "type": "object",
+            "properties": {
+                "x": {
+                    "type": "integer"
+                },
+                "y": {
+                    "type": "integer"
+                }
+            }
+        },
         "craftRequest": {
             "type": "object",
             "properties": {
                 "recipe": {
                     "type": "string",
                     "example": "chest"
+                },
+                "station": {
+                    "$ref": "#/definitions/craft.Station"
                 }
             }
         },
@@ -1178,6 +1414,32 @@ const docTemplate = `{
                 }
             }
         },
+        "placeRequest": {
+            "type": "object",
+            "required": [
+                "kind",
+                "slot",
+                "x",
+                "y"
+            ],
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "example": "chest"
+                },
+                "slot": {
+                    "type": "integer",
+                    "maximum": 19,
+                    "minimum": 0
+                },
+                "x": {
+                    "type": "integer"
+                },
+                "y": {
+                    "type": "integer"
+                }
+            }
+        },
         "player": {
             "type": "object",
             "properties": {
@@ -1210,6 +1472,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/recipePart"
                     }
+                },
+                "requiredStation": {
+                    "type": "string",
+                    "example": "workbench"
                 },
                 "result": {
                     "$ref": "#/definitions/recipePart"
@@ -1292,6 +1558,47 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/inventorySlot"
                     }
+                }
+            }
+        },
+        "transferRequest": {
+            "type": "object",
+            "required": [
+                "expected",
+                "from",
+                "itemId",
+                "quantity",
+                "slot",
+                "to"
+            ],
+            "properties": {
+                "expected": {
+                    "type": "integer"
+                },
+                "from": {
+                    "type": "string",
+                    "example": "bag"
+                },
+                "itemId": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "integer"
+                },
+                "slot": {
+                    "type": "integer"
+                },
+                "to": {
+                    "type": "string",
+                    "example": "9,8"
+                }
+            }
+        },
+        "transferResponse": {
+            "type": "object",
+            "properties": {
+                "bag": {
+                    "$ref": "#/definitions/inventory"
                 }
             }
         }

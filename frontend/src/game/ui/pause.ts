@@ -1,3 +1,5 @@
+import { storageOpen } from '../storage/rules';
+import { placementKey } from '../placement/rules';
 import { craftOpenKey } from '../craft/open';
 import { inventoryOpenKey } from '../inventory/open';
 
@@ -6,5 +8,5 @@ type FlagRegistry = {
 };
 
 export function isPlayPaused(registry: FlagRegistry): boolean {
-  return registry.get(inventoryOpenKey) === true || registry.get(craftOpenKey) === true;
+  return registry.get(storageOpen) === true || registry.get(placementKey) === true || registry.get(inventoryOpenKey) === true || registry.get(craftOpenKey) === true;
 }

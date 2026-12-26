@@ -1,3 +1,4 @@
+import type { Position } from '../map/position';
 import type { Inventory } from '../inventory/types';
 import { craftErrorMessage } from './messages';
 import type { CraftErrorCode, CraftResult, Recipe } from './types';
@@ -7,6 +8,7 @@ const knownCodes: Record<string, CraftErrorCode> = {
   unauthorized: 'unauthorized',
   missing_ingredients: 'missing_ingredients',
   bag_full: 'bag_full',
+  station_required: 'station_required',
   unknown_recipe: 'unknown_recipe',
 };
 
@@ -29,11 +31,11 @@ export function loadRecipes(gameId: string): Promise<CraftResult<Recipe[]>> {
   });
 }
 
-export function craftRecipe(gameId: string, recipe: string): Promise<CraftResult<Inventory>> {
+export function craftRecipe(gameId: string, recipe: string, station?: Position): Promise<CraftResult<Inventory>> {
   return send<Inventory>(`/api/games/${encodeURIComponent(gameId)}/actions/craft`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ recipe }),
+    body: JSON.stringify({ recipe, station }),
   });
 }
 

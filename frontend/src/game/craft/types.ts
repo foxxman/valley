@@ -7,6 +7,7 @@ export type RecipePart = {
 };
 
 export type Recipe = {
+  requiredStation?: string;
   slug: string;
   result: RecipePart;
   ingredients: RecipePart[];
@@ -17,6 +18,7 @@ export type CraftErrorCode =
   | 'unauthorized'
   | 'missing_ingredients'
   | 'bag_full'
+  | 'station_required'
   | 'unknown_recipe'
   | 'unknown';
 

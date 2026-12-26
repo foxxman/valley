@@ -5,6 +5,7 @@ export const craftErrorMessage: Record<CraftErrorCode, string> = {
   unauthorized: 'Нужно войти снова',
   missing_ingredients: 'Не хватает ингредиентов',
   bag_full: 'Нет места в рюкзаке',
+  station_required: 'Подойдите к верстаку и откройте его снова',
   unknown_recipe: 'Неизвестный рецепт',
   unknown: 'Не получилось создать предмет',
 };

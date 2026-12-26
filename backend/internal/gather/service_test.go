@@ -196,3 +196,5 @@ func (b idleBags) ListTx(context.Context, pgx.Tx, string, string) ([]inventory.S
 	b.t.Fatal("list")
 	return nil, nil
 }
+
+func (fakePresence) Occupied(string, int, int) bool { return false }

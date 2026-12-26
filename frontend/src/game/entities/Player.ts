@@ -1,3 +1,4 @@
+import { freeCenter } from '../map/position';
 import Phaser from 'phaser';
 import { gameEnv } from '../env';
 import { AssetKey } from '../assets';
@@ -60,7 +61,7 @@ export class Player {
   }
 
   update(deltaMs: number): void {
-    this.trackFacing();
+    if (!isPlayPaused(this.sprite.scene.registry)) this.trackFacing();
     const swim = swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize);
     this.move(deltaMs, swim.inWater);
     this.pose.update(swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize), this.facing);
@@ -133,6 +134,12 @@ export class Player {
     if (latest >= 0) {
       this.facingAxis = next;
     }
+  }
+
+  resolveOverlap(): void {
+    if (this.canOccupy(this.sprite.x, this.sprite.y)) return;
+    const next = freeCenter(this.sprite, this.tileSize, (x, y) => this.world.isWalkableAt(x, y));
+    if (next) this.sprite.setPosition(next.x, next.y);
   }
 
   private canOccupy(x: number, y: number): boolean {

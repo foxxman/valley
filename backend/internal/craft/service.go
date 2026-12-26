@@ -12,6 +12,7 @@ import (
 )
 
 var (
+	ErrStation            = errors.New("workbench required")
 	ErrUnknownRecipe      = errors.New("unknown recipe")
 	ErrMissingIngredients = errors.New("missing ingredients")
 	ErrBagFull            = errors.New("bag full")
@@ -39,19 +40,30 @@ type Part struct {
 
 // Listed is a recipe joined with catalog names and icons.
 type Listed struct {
-	Slug        string
-	Result      Part
-	Ingredients []Part
+	RequiredStation string
+	Slug            string
+	Result          Part
+	Ingredients     []Part
+}
+
+type Station struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+type Stations interface {
+	StationNearby(ctx context.Context, tx pgx.Tx, gameID, playerID string, x, y int, kind string) (bool, error)
 }
 
 type Service struct {
-	pool  txBeginner
-	bags  Bags
-	games Games
+	stations Stations
+	pool     txBeginner
+	bags     Bags
+	games    Games
 }
 
-func NewService(pool txBeginner, bags Bags, games Games) *Service {
-	return &Service{pool: pool, bags: bags, games: games}
+func NewService(pool txBeginner, bags Bags, games Games, stations Stations) *Service {
+	return &Service{pool: pool, bags: bags, games: games, stations: stations}
 }
 
 func (s *Service) List(ctx context.Context, gameID string) ([]Listed, error) {
@@ -82,7 +94,7 @@ func (s *Service) List(ctx context.Context, gameID string) ([]Listed, error) {
 			parts = append(parts, Part{Item: item, Quantity: ingredient.Quantity})
 		}
 		listed = append(listed, Listed{
-			Slug:        recipe.Slug,
+			RequiredStation: recipe.RequiredStation, Slug: recipe.Slug,
 			Result:      Part{Item: result, Quantity: recipe.ResultQuantity},
 			Ingredients: parts,
 		})
@@ -92,7 +104,7 @@ func (s *Service) List(ctx context.Context, gameID string) ([]Listed, error) {
 
 // Craft spends the recipe and grants the result.
 // The bag is unchanged unless the whole exchange fits.
-func (s *Service) Craft(ctx context.Context, gameID, playerID, recipeSlug string) (inventory.Inventory, error) {
+func (s *Service) Craft(ctx context.Context, gameID, playerID, recipeSlug string, station *Station) (inventory.Inventory, error) {
 	if _, err := s.games.Find(ctx, gameID); err != nil {
 		return inventory.Inventory{}, err
 	}
@@ -107,6 +119,9 @@ func (s *Service) Craft(ctx context.Context, gameID, playerID, recipeSlug string
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	if err := s.checkStation(ctx, tx, gameID, playerID, recipe, station); err != nil {
+		return inventory.Inventory{}, err
+	}
 	costs := make([]inventory.Cost, len(recipe.Ingredients))
 	for i, ingredient := range recipe.Ingredients {
 		costs[i] = inventory.Cost{Slug: ingredient.Slug, Quantity: ingredient.Quantity}
@@ -151,4 +166,26 @@ func catalogSlugs() []string {
 		}
 	}
 	return slugs
+}
+
+// Never trust the menu selected by the client. A station-only recipe must
+// match an actual adjacent feature before the bag is touched.
+func (s *Service) checkStation(ctx context.Context, tx pgx.Tx, gameID, playerID string, recipe Recipe, station *Station) error {
+	if station == nil {
+		if recipe.RequiredStation != "" {
+			return ErrStation
+		}
+		return nil
+	}
+	if recipe.RequiredStation != "" && recipe.RequiredStation != Workbench {
+		return ErrStation
+	}
+	ok, err := s.stations.StationNearby(ctx, tx, gameID, playerID, station.X, station.Y, Workbench)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrStation
+	}
+	return nil
 }

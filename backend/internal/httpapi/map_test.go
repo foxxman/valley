@@ -334,3 +334,32 @@ func (f *fakePublish) Publish(room string, env realtime.Envelope, except *realti
 	f.env = env
 	f.except = except
 }
+
+func (f *fakeMap) Place(ctx context.Context, g, p string, x, y, slot int, kind string) (gather.Result, error) {
+	if slot != 0 {
+		return gather.Result{}, gather.ErrMissingItem
+	}
+	return f.Gather(ctx, g, p, x, y, kind)
+}
+
+func TestPlaceBroadcast(t *testing.T) {
+	kind := "chest"
+	journal := &fakeMap{result: gather.Result{Cell: mapstate.Cell{X: -2, Y: 0, Layers: map[string]*string{"feature": &kind}}}}
+	mux := http.NewServeMux()
+	pub := &fakePublish{}
+	RegisterMap(mux, journal, &fakeAuth{current: player.Player{ID: "user"}}, pub)
+	path := "/api/games/world/actions/place"
+	send := func(body string) int {
+		return request(t, mux, http.MethodPost, path, body, map[string]string{accessCookie: "access-1"}).Code
+	}
+	if send(`{"x":-2,"y":0,"kind":"chest"}`) != 400 || send(`{"x":-2,"y":0,"kind":"chest","slot":1}`) != 409 || pub.calls != 0 {
+		t.Fatal("invalid placement published")
+	}
+	if send(`{"x":-2,"y":0,"kind":"chest","slot":0}`) != 200 || pub.calls != 1 || pub.env.Type != "map" || pub.room != "game:world" || journal.playerID != "user" {
+		t.Fatal("wrong broadcast")
+	}
+	var data map[string]any
+	if json.Unmarshal(pub.env.Payload, &data) != nil || len(data) != 3 || data["layers"].(map[string]any)["feature"] != "chest" {
+		t.Fatalf("unexpected payload %s", pub.env.Payload)
+	}
+}

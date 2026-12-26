@@ -10,6 +10,7 @@ import (
 	"game/backend/internal/craft"
 	"game/backend/internal/game"
 	"game/backend/internal/gather"
+	"game/backend/internal/inventory"
 )
 
 type apiFailure struct {
@@ -30,7 +31,13 @@ var serviceFailures = map[error]apiFailure{
 	gather.ErrInvalidKind:       {status: http.StatusBadRequest, code: "invalid_kind"},
 	gather.ErrNotInReach:        {status: http.StatusBadRequest, code: "not_in_reach"},
 	gather.ErrAlreadyTaken:      {status: http.StatusConflict, code: "already_taken"},
+	inventory.ErrChestMissing:   {status: 404, code: "chest_missing"},
+	inventory.ErrSlotChanged:    {status: 409, code: "slot_changed"},
+	inventory.ErrBagFull:        {status: 409, code: "storage_full"},
+	gather.ErrBlocked:           {status: http.StatusConflict, code: "placement_blocked"},
+	gather.ErrMissingItem:       {status: http.StatusConflict, code: "missing_item"},
 	gather.ErrBagFull:           {status: http.StatusConflict, code: "bag_full"},
+	craft.ErrStation:            {status: 409, code: "station_required"},
 	craft.ErrUnknownRecipe:      {status: http.StatusBadRequest, code: "unknown_recipe"},
 	craft.ErrMissingIngredients: {status: http.StatusConflict, code: "missing_ingredients"},
 	craft.ErrBagFull:            {status: http.StatusConflict, code: "bag_full"},
@@ -50,7 +57,13 @@ var errorMessage = map[string]string{
 	"invalid_kind":        "Неизвестный объект",
 	"not_in_reach":        "Слишком далеко",
 	"already_taken":       "Здесь уже ничего нет",
+	"storage_full":        "Недостаточно места",
+	"chest_missing":       "Здесь нет сундука",
+	"slot_changed":        "Содержимое ячейки изменилось",
+	"placement_blocked":   "Клетка занята",
+	"missing_item":        "Предмета больше нет в этой ячейке",
 	"bag_full":            "Рюкзак полон",
+	"station_required":    "Подойдите к верстаку",
 	"unknown_recipe":      "Неизвестный рецепт",
 	"missing_ingredients": "Не хватает ингредиентов",
 	"internal":            "Внутренняя ошибка",

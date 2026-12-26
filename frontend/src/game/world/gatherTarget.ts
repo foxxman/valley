@@ -1,3 +1,4 @@
+import { isPlaceable } from './features';
 import { FloraKind } from './flora';
 import { NodeKind } from './nodes';
 import { TileType } from './tiles';
@@ -36,6 +37,7 @@ export function gatherTarget(
 export const ActionKind = {
   Gather: 'gather',
   Strike: 'strike',
+  Open: 'open',
 } as const;
 
 export type ActionKind = (typeof ActionKind)[keyof typeof ActionKind];
@@ -55,9 +57,14 @@ export function actionTarget(
   tileX: number,
   tileY: number,
   facing: { x: number; y: number },
+  featureAt: (x: number, y: number) => string | null,
 ): ActionTarget | null {
   const aheadX = tileX + facing.x;
   const aheadY = tileY + facing.y;
+  const feature = featureAt(aheadX, aheadY);
+  if (isPlaceable(feature)) {
+    return { action: ActionKind.Open, x: aheadX, y: aheadY, kind: feature };
+  }
   if (hasTreeAt(aheadX, aheadY)) {
     return { action: ActionKind.Strike, x: aheadX, y: aheadY, kind: NodeKind.Tree };
   }

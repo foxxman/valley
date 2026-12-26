@@ -303,3 +303,15 @@ func decodePoint(raw json.RawMessage) (point, error) {
 func validCoord(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && math.Abs(value) <= 1e7
 }
+
+// Occupied checks live player centres, not disconnected players' resume points.
+func (s *Service) Occupied(gameID string, x, y int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.occupants[Room(gameID)] {
+		if math.Abs(p.x/32-(float64(x)+0.5)) <= 0.8 && math.Abs(p.y/32-(float64(y)+0.5)) <= 0.8 {
+			return true
+		}
+	}
+	return false
+}

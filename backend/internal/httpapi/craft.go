@@ -10,7 +10,7 @@ import (
 
 type CraftService interface {
 	List(ctx context.Context, gameID string) ([]craft.Listed, error)
-	Craft(ctx context.Context, gameID, playerID, recipeSlug string) (inventory.Inventory, error)
+	Craft(ctx context.Context, gameID, playerID, recipeSlug string, station *craft.Station) (inventory.Inventory, error)
 }
 
 type recipeListBody struct {
@@ -18,9 +18,10 @@ type recipeListBody struct {
 } //@name recipeList
 
 type recipeBody struct {
-	Slug        string           `json:"slug" example:"chest"`
-	Result      recipePartBody   `json:"result"`
-	Ingredients []recipePartBody `json:"ingredients"`
+	RequiredStation string           `json:"requiredStation,omitempty" example:"workbench"`
+	Slug            string           `json:"slug" example:"chest"`
+	Result          recipePartBody   `json:"result"`
+	Ingredients     []recipePartBody `json:"ingredients"`
 } //@name recipe
 
 type recipePartBody struct {
@@ -32,7 +33,8 @@ type recipePartBody struct {
 } //@name recipePart
 
 type craftRequest struct {
-	Recipe string `json:"recipe" example:"chest"`
+	Station *craft.Station `json:"station,omitempty"`
+	Recipe  string         `json:"recipe" example:"chest"`
 } //@name craftRequest
 
 func RegisterCraft(mux *http.ServeMux, recipes CraftService, sessions PlayerSession) {
@@ -46,7 +48,7 @@ type craftHandler struct {
 	sessions PlayerSession
 }
 
-// list возвращает рецепты, которые можно создать из рюкзака.
+// list возвращает весь каталог. Без requiredStation рецепт доступен в обоих меню.
 //
 //	@Summary	Список рецептов
 //	@Tags		craft
@@ -83,7 +85,7 @@ func (h *craftHandler) list(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400		{object}	errorBody	"invalid_body или unknown_recipe"
 //	@Failure	401		{object}	errorBody	"unauthorized"
 //	@Failure	404		{object}	errorBody	"game_not_found"
-//	@Failure	409		{object}	errorBody	"missing_ingredients или bag_full"
+//	@Failure	409		{object}	errorBody	"missing_ingredients, bag_full или station_required"
 //	@Failure	500		{object}	errorBody
 //	@Router		/api/games/{id}/actions/craft [post]
 func (h *craftHandler) craft(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +98,7 @@ func (h *craftHandler) craft(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
-	bag, err := h.recipes.Craft(r.Context(), r.PathValue("id"), current.ID, body.Recipe)
+	bag, err := h.recipes.Craft(r.Context(), r.PathValue("id"), current.ID, body.Recipe, body.Station)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -112,7 +114,7 @@ func toRecipeList(listed []craft.Listed) recipeListBody {
 			ingredients = append(ingredients, toRecipePart(part))
 		}
 		body.Recipes = append(body.Recipes, recipeBody{
-			Slug:        recipe.Slug,
+			RequiredStation: recipe.RequiredStation, Slug: recipe.Slug,
 			Result:      toRecipePart(recipe.Result),
 			Ingredients: ingredients,
 		})

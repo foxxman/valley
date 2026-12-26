@@ -144,6 +144,10 @@ func listSlots(ctx context.Context, q slotQuery, gameID, playerID string, lock b
 	if err != nil {
 		return nil, fmt.Errorf("list inventory: %w", err)
 	}
+	return scanSlots(rows)
+}
+
+func scanSlots(rows pgx.Rows) ([]Slot, error) {
 	defer rows.Close()
 
 	found := []Slot{}

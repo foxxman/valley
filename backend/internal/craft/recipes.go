@@ -6,12 +6,15 @@ type Ingredient struct {
 	Quantity int
 }
 
+const Workbench = "workbench"
+
 // Recipe is a server-owned crafting definition. Item names live in the catalog.
 type Recipe struct {
-	Slug           string
-	ResultSlug     string
-	ResultQuantity int
-	Ingredients    []Ingredient
+	RequiredStation string // Empty means available both by hand and at a station.
+	Slug            string
+	ResultSlug      string
+	ResultQuantity  int
+	Ingredients     []Ingredient
 }
 
 func Recipes() []Recipe {
@@ -23,6 +26,12 @@ func Recipes() []Recipe {
 			Ingredients: []Ingredient{
 				{Slug: "wood", Quantity: 4},
 			},
+		},
+		{
+			Slug:           Workbench,
+			ResultSlug:     Workbench,
+			ResultQuantity: 1,
+			Ingredients:    []Ingredient{{Slug: "wood", Quantity: 4}},
 		},
 	}
 }

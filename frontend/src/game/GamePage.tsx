@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../auth/session';
 import { findGame } from '../games/api';
@@ -9,7 +9,11 @@ import type { Game } from '../games/types';
 import { loadInventory } from './inventory/api';
 import { InventoryModal, type InventoryView } from './inventory/InventoryModal';
 import { inventoryOpenKey } from './inventory/open';
-import type { Inventory } from './inventory/types';
+import { StorageModal } from './storage/StorageModal';
+import { storageOpen } from './storage/rules';
+import { Placement } from './placement/Placement';
+import { placementKey, placementBridge } from './placement/rules';
+import type { Inventory, InventorySlot } from './inventory/types';
 import { loadRecipes } from './craft/api';
 import { CraftModal, type RecipeView } from './craft/CraftModal';
 import { craftOpenKey } from './craft/open';
@@ -36,13 +40,15 @@ export function GamePage() {
   const craftOpenRef = useRef(false);
   const toggleInventoryRef = useRef<() => void>(() => {});
   const closeInventoryRef = useRef<() => void>(() => {});
-  const toggleCraftRef = useRef<() => void>(() => {});
+  const toggleCraftRef = useRef<(station?: Position) => void>(() => {});
   const closeCraftRef = useRef<() => void>(() => {});
-  const replaceInventoryRef = useRef<(inventory: Inventory) => void>(() => {});
   const [game, setGame] = useState<Game | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [storage, setStorage] = useState<{target: Position; nearby: Position[]} | null>(null);
+  const [placing, setPlacing] = useState<InventorySlot | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [station, setStation] = useState<Position>();
   const [craftOpen, setCraftOpen] = useState(false);
   const [inventory, setInventory] = useState<InventoryView>({ status: 'loading' });
   const [recipes, setRecipes] = useState<RecipeView>({ status: 'loading' });
@@ -67,7 +73,8 @@ export function GamePage() {
     gameRef.current?.registry.set(inventoryOpenKey, false);
     setInventoryOpen(false);
   };
-  toggleCraftRef.current = () => {
+  toggleCraftRef.current = (target) => {
+    setStation(target);
     const next = !craftOpenRef.current;
     craftOpenRef.current = next;
     if (next) {
@@ -86,12 +93,12 @@ export function GamePage() {
     gameRef.current?.registry.set(craftOpenKey, false);
     setCraftOpen(false);
   };
-  replaceInventoryRef.current = (next) => {
+  const replaceInventory = useCallback((next: Inventory) => {
     setInventory({
       status: 'ready',
       inventory: { capacity: next.capacity, slots: next.slots ?? [] },
     });
-  };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,6 +214,8 @@ export function GamePage() {
     craftOpenRef.current = false;
     setInventoryOpen(false);
     setCraftOpen(false);
+    setStorage(null);
+    setPlacing(null);
     const world = mountGame(parent, {
       gameId: game.id,
       worldSeed: game.worldSeed,
@@ -214,11 +223,12 @@ export function GamePage() {
       login: player.login,
       spawn,
       cells: mapCells,
+      onOpenChest: (target, nearby) => setStorage({target, nearby}),
       onToggleInventory: () => toggleInventoryRef.current(),
       onCloseInventory: () => closeInventoryRef.current(),
-      onToggleCraft: () => toggleCraftRef.current(),
+      onToggleCraft: target => toggleCraftRef.current(target),
       onCloseCraft: () => closeCraftRef.current(),
-      onInventory: (next) => replaceInventoryRef.current(next),
+      onInventory: replaceInventory,
     });
     gameRef.current = world;
     return () => {
@@ -267,14 +277,33 @@ export function GamePage() {
           В лобби
         </button>
       </div>
-      {inventoryOpen ? <InventoryModal view={inventory} onClose={() => closeInventoryRef.current()} /> : null}
+      {storage && gameRef.current && <StorageModal game={gameRef.current} gameId={game.id}
+        target={storage.target} nearby={storage.nearby} onBag={replaceInventory}
+        close={() => {
+          gameRef.current?.registry.set(storageOpen, false);
+          setStorage(null);
+        }} />}
+      {inventoryOpen && <InventoryModal view={inventory} onClose={() => closeInventoryRef.current()}
+        onPlace={slot => {
+          const runtime = gameRef.current;
+          if (!runtime?.registry.get(placementBridge)) return;
+          runtime.registry.set(placementKey, true);
+          closeInventoryRef.current();
+          setPlacing(slot);
+        }} />}
+      {placing && gameRef.current && <Placement game={gameRef.current} gameId={game.id} slot={placing}
+        close={() => {
+          gameRef.current?.registry.set(placementKey, false);
+          setPlacing(null);
+        }} />}
       {craftOpen ? (
         <CraftModal
           gameId={game.id}
+          station={station}
           recipes={recipes}
           inventory={inventory}
           onClose={() => closeCraftRef.current()}
-          onInventory={(next) => replaceInventoryRef.current(next)}
+          onInventory={replaceInventory}
         />
       ) : null}
     </div>

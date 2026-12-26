@@ -31,6 +31,7 @@ type ChannelOptions = {
   y: number;
   onPresence: (view: PresenceView) => void;
   onSubscribed: () => void;
+  onChest: (x: number, y: number) => void;
   onMap: (cell: MapCell) => void;
 };
 
@@ -51,7 +52,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSubscribed }: ChannelOptions): GameChannel {
+export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const remotes = new Map<string, RemotePlayer>();
@@ -157,6 +158,11 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
         return;
       }
       if (message.room && message.room !== room) {
+        return;
+      }
+      if (message.type === 'chest') {
+        const cell = message.payload as {x: number; y: number} | null;
+        if (cell && Number.isInteger(cell.x) && Number.isInteger(cell.y)) onChest(cell.x, cell.y);
         return;
       }
       if (message.type === 'map') {

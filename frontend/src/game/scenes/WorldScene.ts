@@ -1,3 +1,7 @@
+import { isPlaceable } from '../world/features';
+import { nearbyChests, storageOpen, storageChanged, chestID } from '../storage/rules';
+import type { PlacementBridge } from '../placement/Placement';
+import { placementBridge, placementChanged, placementCells, placementKey } from '../placement/rules';
 import { visibleChunks } from '../visual/viewport';
 import Phaser from 'phaser';
 import { ASSET_URLS, AssetKey } from '../assets';
@@ -30,6 +34,7 @@ type ChunkVisuals = Phaser.GameObjects.GameObject[];
 const DATA_KEEP_PADDING_CHUNKS = 1;
 const POSITION_INTERVAL_MS = 50;
 const visualLayers: Record<string, true> = {
+  feature: true,
   terrain: true,
   tree: true,
   flora: true,
@@ -92,7 +97,9 @@ export class WorldScene extends Phaser.Scene {
     this.journal = new JournalWindow(session.spawn, center => loadMap(session.gameId, center), (center, cells) => {
       if (!this.alive || !this.world) return;
       for (const { cx, cy } of this.world.replaceWindow(center, cells)) this.redrawChunk(cx, cy);
+      this.player?.resolveOverlap();
       this.paintDurability();
+      this.game.events.emit(placementChanged);
     });
     this.lastSentX = spawnX;
     this.lastSentY = spawnY;
@@ -107,16 +114,37 @@ export class WorldScene extends Phaser.Scene {
       tileSize,
     });
 
+    this.player.resolveOverlap();
+    const player = this.player.sprite;
+    const world = this.world;
+    const bridge: PlacementBridge = {
+      read: () => {
+        const cells = placementCells(world, player, this.latestRemotes, tileSize);
+        const camera = this.cameras.main;
+        return { cells, size: tileSize, left: cells[0].x * tileSize - Math.round(camera.scrollX),
+          top: cells[0].y * tileSize - Math.round(camera.scrollY) };
+      },
+      apply: result => {
+        session.onInventory(result);
+        this.applyMapCell(result.cell);
+      },
+    };
+    this.game.registry.set(placementBridge, bridge);
     this.channel = openGameChannel({
       gameId: session.gameId,
       selfId: session.playerId,
-      x: spawnX,
-      y: spawnY,
-      onSubscribed: () => this.journal?.reconnect(),
+      x: player.x,
+      y: player.y,
+      onSubscribed: () => {
+        this.journal?.reconnect();
+        this.game.events.emit(storageChanged);
+      },
+      onChest: (x, y) => this.game.events.emit(storageChanged, chestID({x, y})),
       onPresence: ({ selfColor, players }) => {
         this.selfColor = selfColor;
         this.latestRemotes = players;
         this.remotesDirty = true;
+        this.game.events.emit(placementChanged);
       },
       onMap: (cell) => {
         this.applyMapCell(cell);
@@ -154,7 +182,7 @@ export class WorldScene extends Phaser.Scene {
     this.paintDurability();
 
     this.add
-      .text(12, 12, 'WASD / стрелки — движение\nE — собрать или добывать\nI — инвентарь\nF — крафт', {
+      .text(12, 12, 'WASD / стрелки — движение\nE — собрать, добыть, открыть\nI — инвентарь\nF — крафт', {
         fontFamily: 'monospace',
         fontSize: '14px',
         color: '#ffffff',
@@ -195,7 +223,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private syncTarget(): void {
-    const target = this.currentTarget();
+    const target = isPlayPaused(this.game.registry) ? null : this.currentTarget();
     this.paintHighlight(target);
     this.readGatherKey(target);
   }
@@ -211,6 +239,7 @@ export class WorldScene extends Phaser.Scene {
       Math.floor(this.player.sprite.x / this.tileSize),
       Math.floor(this.player.sprite.y / this.tileSize),
       this.player.facing,
+      (x, y) => this.world?.featureAt(x, y) ?? null,
     );
   }
 
@@ -232,6 +261,20 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (isPlayPaused(this.game.registry) || this.gatherBusy || !target) {
+      return;
+    }
+    if (target.action === ActionKind.Open) {
+      if (!this.player || !this.world) return;
+      const {x, y} = this.player.sprite;
+      this.channel?.move(x, y);
+      if (target.kind === AssetKey.Workbench) {
+        session.onToggleCraft({ x: target.x, y: target.y });
+        return;
+      }
+      const adjacent = nearbyChests(Math.floor(x / this.tileSize), Math.floor(y / this.tileSize),
+        (tx, ty) => this.world?.featureAt(tx, ty) ?? null);
+      this.game.registry.set(storageOpen, true);
+      session.onOpenChest({x: target.x, y: target.y}, adjacent);
       return;
     }
     const body = { x: target.x, y: target.y, kind: target.kind };
@@ -266,6 +309,8 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!this.journal?.accept(cell)) return;
     this.world.applyCell(cell);
+    if (isPlaceable(cell.layers.feature)) this.player?.resolveOverlap();
+    this.game.events.emit(placementChanged);
     const redraw = Object.keys(cell.layers).some((name) => visualLayers[name]);
     if (redraw) {
       const { cx, cy } = this.world.worldToChunk(cell.x, cell.y);
@@ -308,6 +353,12 @@ export class WorldScene extends Phaser.Scene {
   private readMenuKeys(): void {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
     if (!session || isTextEntry(document.activeElement)) {
+      return;
+    }
+    if (this.game.registry.get(placementKey) || this.game.registry.get(storageOpen)) {
+      for (const key of [this.inventoryKey, this.craftKey, this.closeMenuKey]) {
+        if (key) Phaser.Input.Keyboard.JustDown(key);
+      }
       return;
     }
     if (this.inventoryKey && Phaser.Input.Keyboard.JustDown(this.inventoryKey)) {
@@ -459,7 +510,10 @@ export class WorldScene extends Phaser.Scene {
           }
         }
 
-        if (chunk.trees[ly * size + lx]) {
+        const feature = chunk.features[ly * size + lx];
+        if (isPlaceable(feature)) {
+          drawStamp(feature, lx, ly, 0);
+        } else if (chunk.trees[ly * size + lx]) {
           visuals.push(...this.treeLayer.place(this, tx, ty, this.tileSize, hash));
         } else {
           const floraKind = chunk.flora[ly * size + lx];

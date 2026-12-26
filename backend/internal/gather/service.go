@@ -41,6 +41,7 @@ type Games interface {
 }
 
 type Presence interface {
+	Occupied(gameID string, x, y int) bool
 	Position(gameID, playerID string) (x, y float64, ok bool)
 }
 

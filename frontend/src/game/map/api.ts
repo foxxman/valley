@@ -7,6 +7,8 @@ import type { MapCell, MapErrorCode, MapJournal, MapResult } from './types';
 const knownCodes: Record<string, MapErrorCode> = {
   game_not_found: 'game_not_found',
   unauthorized: 'unauthorized',
+  placement_blocked: 'placement_blocked',
+  missing_item: 'missing_item',
   already_taken: 'already_taken',
   bag_full: 'bag_full',
   not_in_reach: 'not_in_reach',
@@ -42,6 +44,15 @@ export async function loadPosition(gameId: string): Promise<MapResult<Position>>
 
 export function loadMap(gameId: string, { cx, cy }: Center): Promise<MapResult<MapJournal>> {
   return send<MapJournal>(`/api/games/${encodeURIComponent(gameId)}/map?cx=${cx}&cy=${cy}`, { signal: AbortSignal.timeout(10000) });
+}
+
+export function placeItem(gameId: string, body: { x: number; y: number; slot: number; kind: string }) {
+  return send<Gathered>(`/api/games/${encodeURIComponent(gameId)}/actions/place`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+  });
 }
 
 export function gatherFlower(

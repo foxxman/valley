@@ -13,6 +13,8 @@ export type MapJournal = {
 export type MapErrorCode =
   | 'game_not_found'
   | 'unauthorized'
+  | 'placement_blocked'
+  | 'missing_item'
   | 'already_taken'
   | 'bag_full'
   | 'not_in_reach'

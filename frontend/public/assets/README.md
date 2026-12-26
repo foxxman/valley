@@ -26,7 +26,8 @@ Organized under `public/assets/`:
 | `vegetation/grass_tuft_1.png` | Grass tuft on land (overlay) | — |
 | `items/wood.png` | Wood item icon (bag only) | — |
 | `items/stone.png` | Stone item icon (bag only), Kenney Tiny Farm | — |
-| `items/chest.png` | Chest item icon (bag only), Kenney Roguelike RPG | — |
+| `items/chest.png` | Chest in inventory and world, Kenney Roguelike RPG | — |
+| `items/workbench.png` | Original 16×16 pixel art, workbench with hammer and vise, inventory and world | — |
 | `player.png` | Player | — |
 
 Source: Kenney Roguelike RPG / Characters (CC0).

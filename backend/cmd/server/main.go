@@ -77,7 +77,7 @@ func run() error {
 	world.Register(router)
 	cells := mapstate.NewRepository(pool)
 	gathering := gather.NewService(pool, cells, bagRepo, games, world)
-	crafting := craft.NewService(pool, bagRepo, games)
+	crafting := craft.NewService(pool, bagRepo, games, gathering)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthcheck", health.NewHandler(pool))
@@ -89,6 +89,7 @@ func run() error {
 	httpapi.RegisterGames(mux, games, authService)
 	httpapi.RegisterInventory(mux, bags, authService)
 	httpapi.RegisterMap(mux, gathering, authService, hub)
+	httpapi.RegisterStorage(mux, gathering, authService, hub)
 	httpapi.RegisterCraft(mux, crafting, authService)
 	httpapi.RegisterPosition(mux, world, authService)
 	httpapi.RegisterRealtime(mux, authService, hub, router, world.Disconnect)

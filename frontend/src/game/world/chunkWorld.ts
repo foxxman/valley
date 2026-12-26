@@ -1,3 +1,4 @@
+import { isPlaceable } from './features';
 import { contains, type Center } from '../map/window';
 import { supportsGenerator, GENERATOR_VERSION } from './version';
 import type { MapCell, MapLayers } from '../map/types';
@@ -16,7 +17,7 @@ export type ChunkData = {
   trees: boolean[];
   /** Walkable flower/grass overlays. */
   flora: Array<FloraKind | null>;
-  /** Stored, not drawn. Shores stay derived from terrain. */
+  /** Placed features, independent of terrain and shores. */
   features: Array<string | null>;
 };
 
@@ -217,9 +218,14 @@ export class ChunkWorld {
   }
 
   /**
-   * Flora on a generated chunk. Does not create chunks: the tiles next to the
+   * Feature and flora on a generated chunk. Does not create chunks: the tiles next to the
    * player are already loaded, and a distant read must not force generation.
    */
+  featureAt(tileX: number, tileY: number): string | null {
+    const { cx, cy, lx, ly } = this.worldToChunk(tileX, tileY);
+    return this.chunks.get(chunkKey(cx, cy))?.features[ly * this.chunkSize + lx] ?? null;
+  }
+
   floraAt(tileX: number, tileY: number): FloraKind | null {
     const { cx, cy, lx, ly } = this.worldToChunk(tileX, tileY);
     const chunk = this.chunks.get(chunkKey(cx, cy));
@@ -287,12 +293,12 @@ export class ChunkWorld {
     return chunk.trees[ly * this.chunkSize + lx] ?? false;
   }
 
-  /** Walkable if terrain allows and there is no tree. */
+  /** Trees and placed objects block otherwise walkable terrain. */
   isWalkableAt(tileX: number, tileY: number): boolean {
     if (!TILE_WALKABLE[this.getTileAt(tileX, tileY)]) {
       return false;
     }
-    return !this.hasTreeAt(tileX, tileY);
+    return !this.hasTreeAt(tileX, tileY) && !isPlaceable(this.featureAt(tileX, tileY));
   }
 
   ensureChunksAround(tileX: number, tileY: number, radiusChunks: number): Array<{ cx: number; cy: number; created: boolean }> {

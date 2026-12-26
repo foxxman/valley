@@ -17,6 +17,7 @@ export const AssetKey = {
   Wood: 'wood',
   ItemStone: 'stone',
   Chest: 'chest',
+  Workbench: 'workbench',
   Player: 'player',
 } as const;
 
@@ -39,6 +40,7 @@ export const ASSET_URLS: Record<AssetKey, string> = {
   [AssetKey.GrassTuft1]: '/assets/vegetation/grass_tuft_1.png',
   [AssetKey.Wood]: '/assets/items/wood.png',
   [AssetKey.ItemStone]: '/assets/items/stone.png',
+  [AssetKey.Workbench]: '/assets/items/workbench.png',
   [AssetKey.Chest]: '/assets/items/chest.png',
   [AssetKey.Player]: '/assets/player.png',
 };

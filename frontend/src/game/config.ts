@@ -11,9 +11,10 @@ export type PlaySession = {
   login: string;
   spawn: Position;
   cells: MapCell[];
+  onOpenChest: (target: Position, nearby: Position[]) => void;
   onToggleInventory: () => void;
   onCloseInventory: () => void;
-  onToggleCraft: () => void;
+  onToggleCraft: (station?: Position) => void;
   onCloseCraft: () => void;
   onInventory: (inventory: Inventory) => void;
 };

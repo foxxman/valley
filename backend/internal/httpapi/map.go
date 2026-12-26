@@ -15,6 +15,7 @@ import (
 )
 
 type MapService interface {
+	Place(ctx context.Context, gameID, playerID string, x, y, slot int, kind string) (gather.Result, error)
 	List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error)
 	Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.Result, error)
 	Strike(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.StrikeResult, error)
@@ -63,6 +64,7 @@ func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession,
 	h := &mapHandler{journal: journal, sessions: sessions, publish: publish}
 	mux.HandleFunc("GET /api/games/{id}/map", h.list)
 	mux.HandleFunc("POST /api/games/{id}/actions/gather", h.gather)
+	mux.HandleFunc("POST /api/games/{id}/actions/place", h.place)
 	mux.HandleFunc("POST /api/games/{id}/actions/strike", h.strike)
 }
 
@@ -146,6 +148,10 @@ func (h *mapHandler) gather(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
+	h.publishResult(w, gameID, result)
+}
+
+func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result gather.Result) {
 	cell := toCellBody(result.Cell)
 	room := presence.Room(gameID)
 	if env, err := realtime.NewEnvelope("map", room, cell); err == nil {
@@ -244,4 +250,45 @@ func toCellBody(cell mapstate.Cell) cellBody {
 		layers[key] = value
 	}
 	return cellBody{X: cell.X, Y: cell.Y, Layers: layers}
+}
+
+type placeRequest struct {
+	X    *int   `json:"x" binding:"required"`
+	Y    *int   `json:"y" binding:"required"`
+	Slot *int   `json:"slot" binding:"required" minimum:"0" maximum:"19"`
+	Kind string `json:"kind" binding:"required" example:"chest"`
+} //@name placeRequest
+
+// place устанавливает предмет из выбранной ячейки.
+// @Summary Разместить предмет в квадрате 5×5
+// @Tags map
+// @Accept json
+// @Produce json
+// @Security AccessCookie
+// @Param id path string true "ID игры"
+// @Param body body placeRequest true "Клетка, индекс ячейки и вид предмета"
+// @Success 200 {object} gatherBody
+// @Failure 400 {object} errorBody "invalid_body, invalid_kind, not_in_reach"
+// @Failure 401 {object} errorBody
+// @Failure 404 {object} errorBody
+// @Failure 409 {object} errorBody "placement_blocked, missing_item"
+// @Failure 500 {object} errorBody
+// @Router /api/games/{id}/actions/place [post]
+func (h *mapHandler) place(w http.ResponseWriter, r *http.Request) {
+	current, ok := authenticate(w, r, h.sessions)
+	if !ok {
+		return
+	}
+	var body placeRequest
+	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.Slot == nil || body.Kind == "" {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	gameID := r.PathValue("id")
+	result, err := h.journal.Place(r.Context(), gameID, current.ID, *body.X, *body.Y, *body.Slot, body.Kind)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	h.publishResult(w, gameID, result)
 }

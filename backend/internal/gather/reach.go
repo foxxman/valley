@@ -25,3 +25,8 @@ func abs(value int) int {
 	}
 	return value
 }
+
+func adjacent(px, py float64, x, y int) bool {
+	dx, dy := x-tileOf(px), y-tileOf(py)
+	return dx == 0 && (dy == 1 || dy == -1) || dy == 0 && (dx == 1 || dx == -1)
+}

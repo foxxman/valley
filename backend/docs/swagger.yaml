@@ -1,10 +1,19 @@
 basePath: /
 definitions:
+  craft.Station:
+    properties:
+      x:
+        type: integer
+      "y":
+        type: integer
+    type: object
   craftRequest:
     properties:
       recipe:
         example: chest
         type: string
+      station:
+        $ref: '#/definitions/craft.Station'
     type: object
   createGame:
     properties:
@@ -169,6 +178,25 @@ definitions:
           $ref: '#/definitions/mapCell'
         type: array
     type: object
+  placeRequest:
+    properties:
+      kind:
+        example: chest
+        type: string
+      slot:
+        maximum: 19
+        minimum: 0
+        type: integer
+      x:
+        type: integer
+      "y":
+        type: integer
+    required:
+    - kind
+    - slot
+    - x
+    - "y"
+    type: object
   player:
     properties:
       id:
@@ -191,6 +219,9 @@ definitions:
         items:
           $ref: '#/definitions/recipePart'
         type: array
+      requiredStation:
+        example: workbench
+        type: string
       result:
         $ref: '#/definitions/recipePart'
       slug:
@@ -248,6 +279,35 @@ definitions:
         items:
           $ref: '#/definitions/inventorySlot'
         type: array
+    type: object
+  transferRequest:
+    properties:
+      expected:
+        type: integer
+      from:
+        example: bag
+        type: string
+      itemId:
+        type: string
+      quantity:
+        type: integer
+      slot:
+        type: integer
+      to:
+        example: 9,8
+        type: string
+    required:
+    - expected
+    - from
+    - itemId
+    - quantity
+    - slot
+    - to
+    type: object
+  transferResponse:
+    properties:
+      bag:
+        $ref: '#/definitions/inventory'
     type: object
 info:
   contact: {}
@@ -556,7 +616,7 @@ paths:
           schema:
             $ref: '#/definitions/errorResponse'
         "409":
-          description: missing_ingredients или bag_full
+          description: missing_ingredients, bag_full или station_required
           schema:
             $ref: '#/definitions/errorResponse'
         "500":
@@ -616,6 +676,54 @@ paths:
       summary: Собрать цветок
       tags:
       - map
+  /api/games/{id}/actions/place:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Клетка, индекс ячейки и вид предмета
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/placeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/gatherResult'
+        "400":
+          description: invalid_body, invalid_kind, not_in_reach
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "409":
+          description: placement_blocked, missing_item
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Разместить предмет в квадрате 5×5
+      tags:
+      - map
   /api/games/{id}/actions/strike:
     post:
       consumes:
@@ -664,6 +772,102 @@ paths:
       summary: Ударить по объекту
       tags:
       - map
+  /api/games/{id}/actions/transfer:
+    post:
+      consumes:
+      - application/json
+      description: from и to — bag или координаты x,y. expected — исходное количество
+        в выбранной ячейке.
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Перенос
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/transferRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/transferResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Перенос между рюкзаком и сундуком или двумя сундуками
+      tags:
+      - inventory
+  /api/games/{id}/chests/{x}/{y}:
+    get:
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: X клетки
+        in: path
+        name: x
+        required: true
+        type: integer
+      - description: Y клетки
+        in: path
+        name: "y"
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/inventory'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Содержимое соседнего сундука
+      tags:
+      - inventory
   /api/games/{id}/inventory:
     get:
       parameters:
