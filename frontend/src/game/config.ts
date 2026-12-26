@@ -11,6 +11,8 @@ export type PlaySession = {
   login: string;
   spawn: Position;
   cells: MapCell[];
+  mapRevision?: number;
+  onRefreshInventory: () => void;
   onOpenChest: (target: Position, nearby: Position[]) => void;
   onToggleInventory: () => void;
   onCloseInventory: () => void;

@@ -86,7 +86,8 @@ func TestWoodBuilding(t *testing.T) {
 	door("wood-door", "wood-door-open", nil)
 	w.stand(t, w.player(t), 8, 9)
 	door("wood-door-open", "", ErrBlocked)
-	cells, err := w.svc.List(ctx, w.gameID, mapstate.Window{})
+	snapshot, err := w.svc.Snapshot(ctx, w.gameID, mapstate.Window{})
+	cells := snapshot.Cells
 	if err != nil {
 		t.Fatal(err)
 	}

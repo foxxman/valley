@@ -1,10 +1,11 @@
+import { confirmActionPosition } from '../net/actionPosition';
 import { RoofRemoval } from '../roof/removal';
 import { RoofLayer } from '../roof/RoofLayer';
 import { planRoof } from '../roof/plan';
 import { roofFrames } from '../roof/tiles';
 import { actorDepth } from '../visual/depth';
 import { blocksMovement, buildingFrame, isWall, isDoor, wallMask } from '../world/features';
-import { nearbyChests, objectBuried, storageOpen, storageChanged, chestID } from '../storage/rules';
+import { nearbyChests, interactionMapChanged, storageOpen, storageChanged, chestID } from '../storage/rules';
 import type { PlacementBridge } from '../placement/Placement';
 import { placementBridge, placementChanged, placementCells, placementKey } from '../placement/rules';
 import { visibleChunks } from '../visual/viewport';
@@ -116,7 +117,8 @@ export class WorldScene extends Phaser.Scene {
       this.player?.resolveOverlap();
       this.paintDurability();
       this.game.events.emit(placementChanged);
-    });
+      this.game.events.emit(interactionMapChanged, this.world);
+    }, session.mapRevision);
     this.lastSentX = spawnX;
     this.lastSentY = spawnY;
 
@@ -134,6 +136,10 @@ export class WorldScene extends Phaser.Scene {
     const player = this.player.sprite;
     const world = this.world;
     const bridge: PlacementBridge = {
+      refresh: () => {
+        this.journal?.reconnect();
+        session.onRefreshInventory();
+      },
       syncPosition: () => this.channel?.syncPosition(player.x, player.y) ?? Promise.resolve(false),
       read: kind => {
         const cells = placementCells(world, player, this.latestRemotes, tileSize, kind);
@@ -166,7 +172,9 @@ export class WorldScene extends Phaser.Scene {
       selfId: session.playerId,
       x: player.x,
       y: player.y,
+      onCorrection: (x, y) => this.player?.correctPosition(x, y),
       onSubscribed: () => {
+        session.onRefreshInventory();
         this.journal?.reconnect();
         this.game.events.emit(storageChanged);
       },
@@ -177,6 +185,7 @@ export class WorldScene extends Phaser.Scene {
         this.remotesDirty = true;
         this.game.events.emit(placementChanged);
       },
+      onMapInvalid: () => this.journal?.reconnect(),
       onMap: (cell, cells) => this.applyMapCells(cell, cells),
     });
     const cleanup = () => {
@@ -275,15 +284,16 @@ export class WorldScene extends Phaser.Scene {
     const tile = !paused && this.player && !isTextEntry(document.activeElement)
       ? {x: Math.floor(this.player.sprite.x / this.tileSize), y: Math.floor(this.player.sprite.y / this.tileSize)} : null;
     const count = tile ? this.roofs?.tilesAbove(tile.x, tile.y) : 0;
-    const progress = this.removal.update(time, !!this.roofKey?.isDown, count && !this.gatherBusy ? tile : null);
+    const roofPlan = tile && count ? this.roofs?.confirmationAt(tile.x, tile.y) : undefined;
+    const progress = this.removal.update(time, !!this.roofKey?.isDown, count && !this.gatherBusy ? tile : null, roofPlan);
     const hint = loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
     const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
     this.dismantleHint?.setText(count ? hint + '\n' + roofHint + ' (+' + count + ' шт.)' : hint);
     this.paintHighlight(loot ? use : dismantle ?? use);
     const interact = this.gatherKey && Phaser.Input.Keyboard.JustDown(this.gatherKey);
     const hit = this.dismantleKey && Phaser.Input.Keyboard.JustDown(this.dismantleKey);
-    if (progress === 1 && tile) {
-      this.performAction({...tile, action: ActionKind.RemoveRoof, kind: 'roof-tile'}, true);
+    if (progress === 1 && tile && roofPlan) {
+      this.performAction({...tile, action: ActionKind.RemoveRoof, kind: 'roof-tile', roofPlan}, true);
     } else if (progress > 0) return;
     else if (interact && use) this.performAction(use, false);
     else if (hit && dismantle) this.performAction(dismantle, true);
@@ -314,65 +324,73 @@ export class WorldScene extends Phaser.Scene {
     this.highlight.strokeRect(target.x * this.tileSize, target.y * this.tileSize, this.tileSize, this.tileSize);
   }
 
-  private performAction(target: ActionTarget, dismantling: boolean): void {
+  private async performAction(target: ActionTarget, dismantling: boolean): Promise<void> {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
-    if (!session || isTextEntry(document.activeElement) || this.gatherBusy) return;
-    if (target.action === ActionKind.Open) {
-      if (!this.player || !this.world) return;
-      const {x, y} = this.player.sprite;
-      this.channel?.move(x, y);
-      if (target.kind === AssetKey.Workbench) {
-        session.onToggleCraft({ x: target.x, y: target.y });
+    if (!session || !this.channel || !this.player || !this.world || isTextEntry(document.activeElement) || this.gatherBusy) return;
+    this.gatherBusy = true;
+    const refresh = () => {
+      this.journal?.reconnect();
+      session.onRefreshInventory();
+    };
+    try {
+      const state = await confirmActionPosition(this.channel, this.player.sprite, this.tileSize);
+      if (!this.alive || isPlayPaused(this.game.registry) || isTextEntry(document.activeElement)) return;
+      if (state !== 'confirmed') {
+        this.showNotice(state === 'moved' ? 'Позиция изменилась' : 'Не удалось подтвердить позицию', true);
         return;
       }
-      const adjacent = nearbyChests(Math.floor(x / this.tileSize), Math.floor(y / this.tileSize),
-        (tx, ty) => this.world?.rubbleAt(tx, ty) ? null : this.world?.featureAt(tx, ty) ?? null);
-      this.game.registry.set(storageOpen, true);
-      session.onOpenChest({x: target.x, y: target.y}, adjacent);
-      return;
-    }
-    const body = { x: target.x, y: target.y, kind: target.kind };
-    if ((target.action === ActionKind.Door || target.action === ActionKind.Loot || dismantling) && this.player) {
-      this.channel?.move(this.player.sprite.x, this.player.sprite.y);
-    }
-    const sendAction = {
-      [ActionKind.RemoveRoof]: () => removeRoof(session.gameId, target.x, target.y),
-      [ActionKind.Loot]: () => lootRubble(session.gameId, target.x, target.y),
-      [ActionKind.Door]: () => toggleDoor(session.gameId, body),
-      [ActionKind.Gather]: () => gatherFlower(session.gameId, body),
-      [ActionKind.Strike]: () => strikeTree(session.gameId, body),
-    };
-    this.gatherBusy = true;
-    void sendAction[target.action]()
-      .then((result) => {
-        if (!this.alive) return;
-        if (!result.ok) {
-          if (dismantling || target.action === ActionKind.Loot) {
-            this.showNotice(target.action === ActionKind.RemoveRoof && result.code === 'bag_full'
-              ? 'Освободите место для всей черепицы' : result.message, true);
-          }
+      if (target.action === ActionKind.Open) {
+        // A remote collapse can bury the object while waiting for the ack.
+        if (this.world.featureAt(target.x, target.y) !== target.kind || this.world.rubbleAt(target.x, target.y)) return;
+        if (target.kind === AssetKey.Workbench) {
+          session.onToggleCraft({ x: target.x, y: target.y });
           return;
         }
-        const current = this.game.registry.get(playSessionKey) as PlaySession | undefined;
-        if (typeof result.data.capacity === 'number') {
-          current?.onInventory({
-            capacity: result.data.capacity,
-            slots: result.data.slots ?? [],
-          });
+        const {x, y} = this.player.sprite;
+        const adjacent = nearbyChests(Math.floor(x / this.tileSize), Math.floor(y / this.tileSize),
+          (tx, ty) => this.world?.rubbleAt(tx, ty) ? null : this.world?.featureAt(tx, ty) ?? null);
+        this.game.registry.set(storageOpen, true);
+        session.onOpenChest({x: target.x, y: target.y}, adjacent);
+        return;
+      }
+      const body = {x: target.x, y: target.y, kind: target.kind};
+      const sendAction = {
+        [ActionKind.RemoveRoof]: () => removeRoof(session.gameId, target.x, target.y, target.roofPlan!),
+        [ActionKind.Loot]: () => lootRubble(session.gameId, target.x, target.y),
+        [ActionKind.Door]: () => toggleDoor(session.gameId, body),
+        [ActionKind.Gather]: () => gatherFlower(session.gameId, body),
+        [ActionKind.Strike]: () => strikeTree(session.gameId, body),
+      };
+      const result = await sendAction[target.action]();
+      if (!this.alive) return;
+      if (!result.ok) {
+        if (result.code === 'unknown' || result.code === 'roof_changed') refresh();
+        if (dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
+          this.showNotice(target.action === ActionKind.RemoveRoof && result.code === 'bag_full'
+            ? 'Освободите место для всей черепицы' : result.message, true);
         }
-        this.applyMapCells(result.data.cell, result.data.cells);
-        if (target.action === ActionKind.RemoveRoof) {
-          this.showNotice('Крыша снята · +' + (1 + (result.data.cells?.length ?? 0)) + ' шт. черепицы');
-        }
-        if (target.action === ActionKind.Loot) {
-          const left = Number(result.data.cell.layers.rubble ?? 0);
-          this.showNotice(left ? 'В завале осталось ' + left + ' шт. черепицы' : 'Завал расчищен');
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        this.gatherBusy = false;
-      });
+        return;
+      }
+      if (typeof result.data.capacity === 'number') {
+        session.onInventory({
+          bagVersion: result.data.bagVersion ?? 0,
+          capacity: result.data.capacity,
+          slots: result.data.slots ?? [],
+        });
+      }
+      this.applyMapCells(result.data.cell, result.data.cells);
+      if (target.action === ActionKind.RemoveRoof) {
+        this.showNotice('Крыша снята · +' + (1 + (result.data.cells?.length ?? 0)) + ' шт. черепицы');
+      }
+      if (target.action === ActionKind.Loot) {
+        const left = Number(result.data.cell.layers.rubble ?? 0);
+        this.showNotice(left ? 'В завале осталось ' + left + ' шт. черепицы' : 'Завал расчищен');
+      }
+    } catch {
+      if (this.alive) refresh();
+    } finally {
+      this.gatherBusy = false;
+    }
   }
 
   private showNotice(message: string, error = false): void {
@@ -397,11 +415,9 @@ export class WorldScene extends Phaser.Scene {
     let structure = false;
     let collision = false;
     let changed = false;
-    for (const cell of [primary, ...extra]) {
-      if (!this.journal?.accept(cell)) continue;
+    for (const cell of this.journal?.acceptBatch(primary, extra) ?? []) {
       const {x, y, layers} = cell;
       if (layers.rubble && !this.world.rubbleAt(x, y)) {
-        this.game.events.emit(objectBuried, cell);
         collapseVisible ||= layers.roof === null && this.cameras.main.worldView.contains(x * this.tileSize, y * this.tileSize);
       }
       const removedChest = layers.feature === null && this.world.featureAt(x, y) === 'chest';
@@ -415,6 +431,7 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     if (!changed) return;
+    this.game.events.emit(interactionMapChanged, this.world);
     if (collapseVisible) this.showNotice('Крыша обрушилась · E — расчистить завал', true);
     if (structure) this.roofs?.invalidate();
     if (collision) this.player?.resolveOverlap();

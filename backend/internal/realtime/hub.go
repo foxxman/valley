@@ -1,6 +1,9 @@
 package realtime
 
-import "sync"
+import (
+	"encoding/json"
+	"sync"
+)
 
 // Hub keeps connections in rooms and delivers envelopes to them.
 type Hub struct {
@@ -18,6 +21,8 @@ type Client struct {
 	playerID string
 	login    string
 	events   chan Envelope
+	overflow chan struct{}
+	moves    map[movementKey]Envelope
 	hub      *Hub
 
 	mu     sync.Mutex
@@ -30,6 +35,8 @@ func (h *Hub) Add(playerID, login string) *Client {
 		playerID: playerID,
 		login:    login,
 		events:   make(chan Envelope, 32),
+		overflow: make(chan struct{}),
+		moves:    make(map[movementKey]Envelope),
 		hub:      h,
 		rooms:    map[string]struct{}{},
 	}
@@ -41,15 +48,63 @@ func (c *Client) Login() string { return c.login }
 
 func (c *Client) Events() <-chan Envelope { return c.events }
 
+type movementKey struct{ room, player string }
+
+// Reserve half the FIFO for durable changes and control messages. Slow
+// readers need the last position of each player, not every animation step.
 func (c *Client) Send(env Envelope) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
+	switch env.Type {
+	case "snapshot":
+		for k := range c.moves {
+			if k.room == env.Room {
+				delete(c.moves, k)
+			}
+		}
+	case "moved", "joined", "left":
+		if len(c.moves) > 0 || len(c.events) >= cap(c.events)/2 {
+			var who struct {
+				PlayerID string `json:"playerId"`
+			}
+			if json.Unmarshal(env.Payload, &who) == nil && who.PlayerID != "" {
+				key := movementKey{env.Room, who.PlayerID}
+				delete(c.moves, key)
+				if env.Type == "moved" && len(c.events) >= cap(c.events)/2 {
+					c.moves[key] = env
+					return
+				}
+			}
+		}
+	}
 	select {
 	case c.events <- env:
 	default:
+		// A full reliable queue must trigger a new connection and snapshot,
+		// even if this was the last event ever published in the room.
+		c.closed = true
+		close(c.overflow)
+		close(c.events)
+	}
+}
+
+// The single socket writer refills the FIFO as it drains. Pending moves
+// only exist while the FIFO is at least half full.
+func (c *Client) refillMoves() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	for key, env := range c.moves {
+		if len(c.events) >= cap(c.events)/2 {
+			return
+		}
+		c.events <- env
+		delete(c.moves, key)
 	}
 }
 

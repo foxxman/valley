@@ -1,5 +1,5 @@
 import { RoofPreview, roofStatus } from '../roof/Preview';
-import type { RoofPlan } from '../roof/plan';
+import { roofConfirmation, type RoofPlan } from '../roof/plan';
 import { useEffect, useRef, useState } from 'react';
 import type Phaser from 'phaser';
 import type { InventorySlot } from '../inventory/types';
@@ -10,6 +10,7 @@ import { placeItem, type Gathered } from '../map/api';
 import { moveIndex, placementBridge, placementChanged, side, type placementCells } from './rules';
 
 export type PlacementBridge = {
+  refresh: () => void;
   syncPosition: () => Promise<boolean>;
   plan: (x: number, y: number) => RoofPlan;
   mask: (x: number, y: number) => number;
@@ -44,7 +45,7 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
   const pending = useRef(false);
   const alive = useRef(true);
   const target = board.cells[selected];
-  const plan = roof ? bridge.plan(target.x, target.y) : null;
+  const plan = roof && target.free ? bridge.plan(target.x, target.y) : null;
   const allowed = target.free && (!plan || (!plan.error && available >= plan.cells.length));
 
   const hint = plan ? roofStatus(plan, available) : target.free
@@ -89,6 +90,7 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
       setError('Проверьте новое положение крыши');
       return;
     }
+    const roofPlan = plan ? roofConfirmation(cell, plan.cells) : undefined;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -109,15 +111,16 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
       }
       if (plan) {
         const preview = bridge.plan(cell.x, cell.y);
-        if (preview.error || preview.cells.length !== plan.cells.length) {
-          setError('Комната изменилась. Проверьте площадь крыши');
+        if (preview.error || roofConfirmation(cell, preview.cells) !== roofPlan) {
+          setError('Комната изменилась. Проверьте форму и стоимость крыши');
           return;
         }
       }
-      const result = await placeItem(gameId, { x: cell.x, y: cell.y, slot: slot.index, kind });
+      const result = await placeItem(gameId, { x: cell.x, y: cell.y, slot: slot.index, kind, roofPlan });
       if (!alive.current) return;
       if (!result.ok) {
-        setError(result.code === 'unknown' ? 'Нет ответа. Проверьте рюкзак после повторного входа' : result.message);
+        if (['unknown', 'roof_changed', 'missing_item', 'roof_materials'].includes(result.code)) bridge.refresh();
+        setError(result.code === 'unknown' ? 'Нет ответа. Обновляем карту и рюкзак' : result.message);
         return;
       }
       bridge.apply(result.data);

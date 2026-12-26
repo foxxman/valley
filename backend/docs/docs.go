@@ -737,6 +737,7 @@ const docTemplate = `{
                         "AccessCookie": []
                     }
                 ],
+                "description": "Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y), в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.",
                 "consumes": [
                     "application/json"
                 ],
@@ -791,7 +792,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "placement_blocked, missing_item, roof_open, roof_door, roof_large, roof_covered, roof_unsupported, roof_materials",
+                        "description": "placement_blocked, missing_item, roof_open, roof_door, roof_large, roof_covered, roof_unsupported, roof_materials, roof_changed",
                         "schema": {
                             "$ref": "#/definitions/errorResponse"
                         }
@@ -812,6 +813,7 @@ const docTemplate = `{
                         "AccessCookie": []
                     }
                 ],
+                "description": "roofPlan содержит смещения всех клеток крыши от клетки игрока в том же формате, что при установке.",
                 "consumes": [
                     "application/json"
                 ],
@@ -831,12 +833,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Клетка игрока",
+                        "description": "Клетка игрока и подтверждённая форма крыши",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/cellRequest"
+                            "$ref": "#/definitions/removeRoofRequest"
                         }
                     }
                 ],
@@ -866,7 +868,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "already_taken, bag_full",
+                        "description": "already_taken, bag_full, roof_changed",
                         "schema": {
                             "$ref": "#/definitions/errorResponse"
                         }
@@ -1160,7 +1162,7 @@ const docTemplate = `{
                         "AccessCookie": []
                     }
                 ],
-                "description": "Квадрат 11×11 чанков. cx и cy передаются вместе.",
+                "description": "Квадрат 11×11 чанков и общая ревизия карты на момент чтения. cx и cy передаются вместе.",
                 "produces": [
                     "application/json"
                 ],
@@ -1569,6 +1571,9 @@ const docTemplate = `{
         "gatherResult": {
             "type": "object",
             "properties": {
+                "bagVersion": {
+                    "type": "integer"
+                },
                 "capacity": {
                     "type": "integer",
                     "example": 20
@@ -1606,6 +1611,9 @@ const docTemplate = `{
         "inventory": {
             "type": "object",
             "properties": {
+                "bagVersion": {
+                    "type": "integer"
+                },
                 "capacity": {
                     "type": "integer",
                     "example": 20
@@ -1672,6 +1680,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "revision": {
+                    "type": "integer"
+                },
                 "x": {
                     "type": "integer",
                     "example": 1
@@ -1690,6 +1701,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/mapCell"
                     }
+                },
+                "revision": {
+                    "type": "integer"
                 }
             }
         },
@@ -1717,6 +1731,11 @@ const docTemplate = `{
                         "roof-tile"
                     ],
                     "example": "chest"
+                },
+                "roofPlan": {
+                    "description": "Required for roof-tile. Sorted dx,dy offsets relative to the chosen cell, one per tile.",
+                    "type": "string",
+                    "example": "0,0;1,0"
                 },
                 "slot": {
                     "type": "integer",
@@ -1813,6 +1832,26 @@ const docTemplate = `{
                 }
             }
         },
+        "removeRoofRequest": {
+            "type": "object",
+            "required": [
+                "roofPlan",
+                "x",
+                "y"
+            ],
+            "properties": {
+                "roofPlan": {
+                    "type": "string",
+                    "example": "0,0;1,0"
+                },
+                "x": {
+                    "type": "integer"
+                },
+                "y": {
+                    "type": "integer"
+                }
+            }
+        },
         "strikeRequest": {
             "type": "object",
             "properties": {
@@ -1848,6 +1887,9 @@ const docTemplate = `{
         "strikeResult": {
             "type": "object",
             "properties": {
+                "bagVersion": {
+                    "type": "integer"
+                },
                 "broken": {
                     "type": "boolean",
                     "example": false

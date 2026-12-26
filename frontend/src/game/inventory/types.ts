@@ -14,6 +14,7 @@ export type InventorySlot = {
 };
 
 export type Inventory = {
+  bagVersion: number;
   capacity: number;
   slots: InventorySlot[];
 };

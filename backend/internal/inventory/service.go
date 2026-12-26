@@ -7,7 +7,7 @@ import (
 )
 
 type Slots interface {
-	List(ctx context.Context, gameID, playerID string) ([]Slot, error)
+	List(ctx context.Context, gameID, playerID string) (Inventory, error)
 }
 
 type Games interface {
@@ -27,12 +27,13 @@ func (s *Service) List(ctx context.Context, gameID, playerID string) (Inventory,
 	if _, err := s.games.Find(ctx, gameID); err != nil {
 		return Inventory{}, err
 	}
-	slots, err := s.slots.List(ctx, gameID, playerID)
+	bag, err := s.slots.List(ctx, gameID, playerID)
 	if err != nil {
 		return Inventory{}, err
 	}
-	if slots == nil {
-		slots = []Slot{}
+	if bag.Slots == nil {
+		bag.Slots = []Slot{}
 	}
-	return Inventory{Capacity: Capacity, Slots: slots}, nil
+	bag.Capacity = Capacity
+	return bag, nil
 }

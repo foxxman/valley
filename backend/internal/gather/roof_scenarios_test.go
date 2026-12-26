@@ -42,7 +42,9 @@ func TestRoofCraftInstallRemoveRebuild(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	place := func(slot int) (Result, error) { return w.svc.Place(ctx, w.gameID, p, 8, 8, slot, "roof-tile") }
+	place := func(slot int) (Result, error) {
+		return w.svc.PlaceConfirmed(ctx, w.gameID, p, 8, 8, slot, "roof-tile", "0,0;1,0")
+	}
 	for _, slot := range []int{0, 19} {
 		if _, err := place(slot); !errors.Is(err, ErrRoofMaterials) {
 			t.Fatal(slot, err)
@@ -66,7 +68,7 @@ func TestRoofCraftInstallRemoveRebuild(t *testing.T) {
 		w.assertLayer(t, 8, 8, "roof", strPtr("roof-tile"))
 	}
 	for cycle := 0; cycle < 3; cycle++ {
-		clean, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8)
+		clean, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8, "0,0;1,0")
 		if err != nil || len(clean.Cells) != 1 || len(clean.Inventory.Slots) != 2 {
 			t.Fatal(clean, err)
 		}
@@ -80,7 +82,7 @@ func TestRoofCraftInstallRemoveRebuild(t *testing.T) {
 			}
 			w.assertLayer(t, c.X, c.Y, "roof", nil)
 		}
-		if _, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8); !errors.Is(err, ErrAlreadyTaken) {
+		if _, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8, "0,0;1,0"); !errors.Is(err, ErrAlreadyTaken) {
 			t.Fatal(err)
 		}
 		if _, err := place(tiles.Index); err != nil {
@@ -105,7 +107,7 @@ func TestRoofRefundExactCapacity(t *testing.T) {
  WHERE game_id=$1 AND player_id=$2 AND slot_index=19`, p, n)
 	}
 	set(98)
-	if _, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8); !errors.Is(err, ErrBagFull) {
+	if _, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8, "0,0;1,0"); !errors.Is(err, ErrBagFull) {
 		t.Fatal(err)
 	}
 	for _, x := range []int{8, 9} {
@@ -116,7 +118,7 @@ func TestRoofRefundExactCapacity(t *testing.T) {
 		t.Fatal(qty, err)
 	}
 	set(97)
-	result, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8)
+	result, err := w.svc.RemoveRoof(ctx, w.gameID, p, 8, 8, "0,0;1,0")
 	if err != nil || len(result.Inventory.Slots) != 20 || result.Inventory.Slots[19].Quantity != 99 {
 		t.Fatal(result, err)
 	}
@@ -137,7 +139,7 @@ func TestRoofRemoveVersusCollapse(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		<-start
-		_, err := w.svc.RemoveRoof(ctx, w.gameID, a, 8, 8)
+		_, err := w.svc.RemoveRoof(ctx, w.gameID, a, 8, 8, "0,0;1,0")
 		done <- err
 	}()
 	close(start)
@@ -186,7 +188,8 @@ func TestRoofBuriedChestContentsAndFloor(t *testing.T) {
 			t.Fatal(kind, err)
 		}
 	}
-	cells, err := w.svc.List(ctx, w.gameID, mapstate.Window{})
+	snapshot, err := w.svc.Snapshot(ctx, w.gameID, mapstate.Window{})
+	cells := snapshot.Cells
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +276,7 @@ func TestRoofActionReach(t *testing.T) {
 		if id == p {
 			x = 0
 		}
-		if _, err := w.svc.RemoveRoof(ctx, w.gameID, id, x, -1); !errors.Is(err, ErrNotInReach) {
+		if _, err := w.svc.RemoveRoof(ctx, w.gameID, id, x, -1, "0,0"); !errors.Is(err, ErrNotInReach) {
 			t.Fatal(err)
 		}
 		if _, err := w.svc.LootRubble(ctx, w.gameID, id, x, -2); !errors.Is(err, ErrNotInReach) {
@@ -296,7 +299,7 @@ func TestRoofActionReach(t *testing.T) {
 	if _, err := w.svc.LootRubble(ctx, w.gameID, p, -1, -2); err != nil {
 		t.Fatal(err)
 	}
-	result, err := w.svc.RemoveRoof(ctx, w.gameID, p, -1, -1)
+	result, err := w.svc.RemoveRoof(ctx, w.gameID, p, -1, -1, "0,0")
 	if err != nil || len(result.Cells) != 0 || len(result.Inventory.Slots) != 1 || result.Inventory.Slots[0].Quantity != 2 {
 		t.Fatal(result, err)
 	}

@@ -30,6 +30,11 @@ func TestRoofActionsRejectInvalidRequests(t *testing.T) {
 			}
 		}
 	}
+	for path, body := range map[string]string{"place": `{"x":0,"y":0,"kind":"roof-tile","slot":0}`, "remove-roof": coords} {
+		if r := request(t, mux, http.MethodPost, root+path, body, cookies); r.Code != 400 {
+			t.Fatalf("missing roof plan on %s: %d", path, r.Code)
+		}
+	}
 	if journal.gathers != 0 || pub.calls != 0 {
 		t.Fatal("invalid request reached service or room")
 	}
@@ -42,6 +47,7 @@ func TestRoofActionsRejectInvalidRequests(t *testing.T) {
 		{gather.ErrNotInReach, 400, "not_in_reach", []string{"remove-roof", "loot"}},
 		{gather.ErrAlreadyTaken, 409, "already_taken", []string{"remove-roof", "loot"}},
 		{gather.ErrBagFull, 409, "bag_full", []string{"remove-roof", "loot"}},
+		{gather.ErrRoofChanged, 409, "roof_changed", []string{"place", "remove-roof"}},
 		{gather.ErrRoofOpen, 409, "roof_open", []string{"place"}},
 		{gather.ErrRoofDoor, 409, "roof_door", []string{"place"}},
 		{gather.ErrRoofLarge, 409, "roof_large", []string{"place"}},
@@ -52,8 +58,11 @@ func TestRoofActionsRejectInvalidRequests(t *testing.T) {
 		for _, action := range tc.actions {
 			journal.err = tc.err
 			body := coords
+			if action == "remove-roof" {
+				body = `{"x":0,"y":-16,"roofPlan":"0,0"}`
+			}
 			if action == "place" {
-				body = `{"x":0,"y":-16,"slot":0,"kind":"roof-tile"}`
+				body = `{"x":0,"y":-16,"slot":0,"kind":"roof-tile","roofPlan":"0,0"}`
 			}
 			rec := request(t, mux, http.MethodPost, root+action, body, cookies)
 			var msg errorBody
@@ -74,7 +83,7 @@ func TestRoofRoomDelivery(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterMap(mux, journal, &fakeAuth{current: player.Player{ID: "builder"}}, hub)
 	one := "1"
-	for _, step := range []struct {
+	for index, step := range []struct {
 		action string
 		layers map[string]*string
 		count  int
@@ -89,16 +98,20 @@ func TestRoofRoomDelivery(t *testing.T) {
 			batch[i] = mapstate.Cell{X: i % 16, Y: -16 + i/16, Layers: step.layers}
 		}
 		body := `{"x":0,"y":-16}`
+		if step.action == "remove-roof" {
+			body = `{"x":0,"y":-16,"roofPlan":"0,0"}`
+		}
 		if step.action == "strike" {
 			body = `{"x":0,"y":-16,"kind":"wood-post"}`
 			batch[0].Layers = map[string]*string{"feature": nil, "roof": nil, "rubble": &one}
 		}
-		bag := inventory.Inventory{Capacity: 20, Slots: []inventory.Slot{{Index: 7, Quantity: 3}}}
+		batch[0].Revision = int64(index + 31)
+		bag := inventory.Inventory{BagVersion: 7, Capacity: 20, Slots: []inventory.Slot{{Index: 7, Quantity: 3}}}
 		journal.result = gather.Result{Inventory: bag, Cell: batch[0], Cells: batch[1:]}
 		journal.strikeResult = gather.StrikeResult{Broken: true, Inventory: bag, Cell: batch[0], Cells: batch[1:]}
 		rec := request(t, mux, http.MethodPost, "/api/games/world/actions/"+step.action, body, map[string]string{accessCookie: "access-1"})
 		var response gatherBody
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Slots) != 1 || response.Capacity != 20 {
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Slots) != 1 || response.Capacity != 20 || response.BagVersion != 7 || response.Cell.Revision != batch[0].Revision {
 			t.Fatal(rec.Code, rec.Body)
 		}
 		for _, client := range []*realtime.Client{author, observer} {
@@ -115,7 +128,7 @@ func TestRoofRoomDelivery(t *testing.T) {
 				t.Fatal(event)
 			}
 			for key := range fields {
-				if key != "x" && key != "y" && key != "layers" && key != "cells" {
+				if key != "x" && key != "y" && key != "layers" && key != "cells" && key != "revision" {
 					t.Fatalf("private field in event: %s", key)
 				}
 			}

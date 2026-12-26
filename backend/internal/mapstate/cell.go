@@ -30,9 +30,10 @@ func IsFlower(slug string) bool {
 // Cell is one map coordinate with only the layers that have a row.
 // A nil layer value is an explicit clear.
 type Cell struct {
-	X      int
-	Y      int
-	Layers map[string]*string
+	Revision int64 // Only the primary patch carries the revision of its entire batch.
+	X        int
+	Y        int
+	Layers   map[string]*string
 }
 
 type cellRow struct {

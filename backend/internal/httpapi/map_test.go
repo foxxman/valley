@@ -46,7 +46,7 @@ func TestMapHandler(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if body.Cells == nil || len(body.Cells) != 0 {
+		if body.Revision != 42 || body.Cells == nil || len(body.Cells) != 0 {
 			t.Fatalf("body %+v", body)
 		}
 	})
@@ -282,17 +282,11 @@ type fakeMap struct {
 	strikes      int
 }
 
-func (f *fakeMap) List(_ context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error) {
+func (f *fakeMap) Snapshot(_ context.Context, gameID string, window mapstate.Window) (mapstate.Snapshot, error) {
 	f.window = window
 	f.lists++
 	f.gameID = gameID
-	if f.err != nil {
-		return nil, f.err
-	}
-	if f.cells == nil {
-		return []mapstate.Cell{}, nil
-	}
-	return f.cells, nil
+	return mapstate.Snapshot{Revision: 42, Cells: f.cells}, f.err
 }
 
 func (f *fakeMap) Gather(_ context.Context, gameID, playerID string, x, y int, kind string) (gather.Result, error) {
@@ -335,7 +329,7 @@ func (f *fakePublish) Publish(room string, env realtime.Envelope, except *realti
 	f.except = except
 }
 
-func (f *fakeMap) Place(ctx context.Context, g, p string, x, y, slot int, kind string) (gather.Result, error) {
+func (f *fakeMap) PlaceConfirmed(ctx context.Context, g, p string, x, y, slot int, kind, roofPlan string) (gather.Result, error) {
 	if slot != 0 {
 		return gather.Result{}, gather.ErrMissingItem
 	}
@@ -390,7 +384,7 @@ func (f *fakeMap) LootRubble(ctx context.Context, g, p string, x, y int) (gather
 	return f.Gather(ctx, g, p, x, y, "rubble")
 }
 
-func (f *fakeMap) RemoveRoof(ctx context.Context, g, p string, x, y int) (gather.Result, error) {
+func (f *fakeMap) RemoveRoof(ctx context.Context, g, p string, x, y int, roofPlan string) (gather.Result, error) {
 	return f.Gather(ctx, g, p, x, y, "roof-tile")
 }
 
@@ -418,10 +412,10 @@ func TestRoofBatchBroadcast(t *testing.T) {
 			t.Fatalf("response %s event %s", r.Body, pub.env.Payload)
 		}
 	}
-	check("place", `{"x":1,"y":2,"slot":0,"kind":"roof-tile"}`, 1)
+	check("place", `{"x":1,"y":2,"slot":0,"kind":"roof-tile","roofPlan":"0,0;1,0"}`, 1)
 	journal.result.Cell.Layers["roof"] = nil
 	journal.result.Cells[0].Layers["roof"] = nil
-	check("remove-roof", `{"x":1,"y":2}`, 1)
+	check("remove-roof", `{"x":1,"y":2,"roofPlan":"0,0;1,0"}`, 1)
 	journal.strikeResult = gather.StrikeResult{Broken: true, Cell: mapstate.Cell{X: 1, Layers: map[string]*string{"feature": nil}}, Cells: []mapstate.Cell{{X: 2, Layers: map[string]*string{"roof": nil, "rubble": &count}}}}
 	check("strike", `{"x":1,"y":2,"kind":"wood-post"}`, 1)
 	journal.result = gather.Result{Cell: mapstate.Cell{X: 2, Layers: map[string]*string{"rubble": nil}}}

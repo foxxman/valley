@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var ErrRoofLockRequired = errors.New("final support strike requires room locks")
+
 var ErrChestNotEmpty = errors.New("chest not empty")
 
 // Hit is one durability change for a destructible cell.
@@ -28,6 +30,7 @@ type Node struct {
 	Generated    bool
 	PresentValue string
 	ClearedValue *string
+	RegionLocked bool
 }
 
 // DamageLayer keeps floor wear independent of anything placed on top.
@@ -56,9 +59,30 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r *Repository) List(ctx context.Context, gameID string, window Window) ([]Cell, error) {
+type Snapshot struct {
+	Revision int64
+	Cells    []Cell
+}
+
+// Snapshot reads the clock and the selected window from one MVCC snapshot,
+// even when the window is empty or a writer commits between the queries.
+func (r *Repository) Snapshot(ctx context.Context, gameID string, window Window) (Snapshot, error) {
+	var snapshot Snapshot
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, r.pool, opts, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT revision FROM map_revisions WHERE game_id=$1),0)`, gameID).Scan(&snapshot.Revision); err != nil {
+			return err
+		}
+		cells, err := listCells(ctx, tx, gameID, window)
+		snapshot.Cells = cells
+		return err
+	})
+	return snapshot, err
+}
+
+func listCells(ctx context.Context, tx pgx.Tx, gameID string, window Window) ([]Cell, error) {
 	minX, maxX, minY, maxY := window.bounds()
-	rows, err := r.pool.Query(ctx, `
+	rows, err := tx.Query(ctx, `
 		SELECT x, y, layer, value
 		FROM map_cells
 		WHERE game_id = $1::uuid AND x >= $2 AND x < $3 AND y >= $4 AND y < $5
@@ -206,6 +230,11 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 			return Hit{}, err
 		}
 		return Hit{Remaining: next}, nil
+	}
+	// Never upgrade a shared chunk lock in place. Two simultaneous final
+	// hits would otherwise wait on each other's shared locks.
+	if IsSupport(node.PresentValue) && !node.RegionLocked {
+		return Hit{}, ErrRoofLockRequired
 	}
 	if err := upsertCell(ctx, tx, gameID, x, y, node.Layer, node.ClearedValue); err != nil {
 		return Hit{}, err

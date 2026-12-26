@@ -21,6 +21,26 @@ export function moveIndex(index: number, code: string, count: number, columns: n
   return next < 0 || next >= count ? index : next;
 }
 
+// Keep this traversal in sync with mapstate.clearRay. A diagonal may
+// graze one wall, but must not pass between two touching walls.
+export function clearPlacementPath(world: Pick<ChunkWorld, 'featureAt'>, x: number, y: number, toX: number, toY: number) {
+  const blocked = (tx: number, ty: number) => {
+    const feature = world.featureAt(tx, ty);
+    return isWall(feature) || feature === 'wood-door' || feature === 'wood-door-v';
+  };
+  const dx = Math.abs(toX - x), dy = Math.abs(toY - y);
+  const sx = Math.sign(toX - x), sy = Math.sign(toY - y);
+  for (let ix = 0, iy = 0; x !== toX || y !== toY;) {
+    const xCross = (2 * ix + 1) * dy;
+    const yCross = (2 * iy + 1) * dx;
+    if (xCross === yCross && blocked(x + sx, y) && blocked(x, y + sy)) return false;
+    if (xCross <= yCross) { x += sx; ix++; }
+    if (yCross <= xCross) { y += sy; iy++; }
+    if ((x !== toX || y !== toY) && blocked(x, y)) return false;
+  }
+  return true;
+}
+
 export function placementCells(world: ChunkWorld, player: Position, others: Position[], size: number, kind = '') {
   const floor = kind === 'wood-floor' || kind === 'wood-floor-v';
   const door = kind === 'wood-door' || kind === 'wood-door-v';
@@ -30,6 +50,7 @@ export function placementCells(world: ChunkWorld, player: Position, others: Posi
   return Array.from({ length: side * side }, (_, i) => {
     const x = cx + i % side - radius;
     const y = cy + Math.floor(i / side) - radius;
+    if (!clearPlacementPath(world, cx, cy, x, y)) return {x, y, free: false};
     const feature = world.featureAt(x, y);
     if (kind === 'roof-tile') {
       return {x, y, free: !isWall(feature) && !isDoor(feature) && !world.roofAt(x, y)};

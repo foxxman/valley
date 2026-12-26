@@ -9,6 +9,7 @@ const knownCodes: Record<string, MapErrorCode> = {
   unauthorized: 'unauthorized',
   placement_blocked: 'placement_blocked',
   chest_not_empty: 'chest_not_empty',
+  roof_changed: 'roof_changed',
   roof_open: 'roof_open',
   roof_large: 'roof_large',
   roof_door: 'roof_door',
@@ -37,6 +38,7 @@ export type Struck = {
   broken: boolean;
   cell: MapCell;
   cells?: MapCell[];
+  bagVersion?: number;
   capacity?: number;
   slots?: Inventory['slots'];
 };
@@ -52,15 +54,14 @@ export async function loadPosition(gameId: string): Promise<MapResult<Position>>
 }
 
 export function loadMap(gameId: string, { cx, cy }: Center): Promise<MapResult<MapJournal>> {
-  return send<MapJournal>(`/api/games/${encodeURIComponent(gameId)}/map?cx=${cx}&cy=${cy}`, { signal: AbortSignal.timeout(10000) });
+  return send<MapJournal>(`/api/games/${encodeURIComponent(gameId)}/map?cx=${cx}&cy=${cy}`);
 }
 
-export function placeItem(gameId: string, body: { x: number; y: number; slot: number; kind: string }) {
+export function placeItem(gameId: string, body: { x: number; y: number; slot: number; kind: string; roofPlan?: string }) {
   return send<Gathered>(`/api/games/${encodeURIComponent(gameId)}/actions/place`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
   });
 }
 
@@ -68,16 +69,15 @@ export function lootRubble(gameId: string, x: number, y: number) {
   return cellAction(gameId, 'loot', x, y);
 }
 
-export function removeRoof(gameId: string, x: number, y: number) {
-  return cellAction(gameId, 'remove-roof', x, y);
+export function removeRoof(gameId: string, x: number, y: number, roofPlan: string) {
+  return cellAction(gameId, 'remove-roof', x, y, roofPlan);
 }
 
-function cellAction(gameId: string, action: 'loot' | 'remove-roof', x: number, y: number) {
+function cellAction(gameId: string, action: 'loot' | 'remove-roof', x: number, y: number, roofPlan?: string) {
   return send<Gathered>(`/api/games/${encodeURIComponent(gameId)}/actions/${action}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({x, y}),
-    signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({x, y, roofPlan}),
   });
 }
 
@@ -93,11 +93,10 @@ export function gatherFlower(
 }
 
 export function toggleDoor(gameId: string, body: { x: number; y: number; kind: string }) {
-  return send<{ cell: MapCell; cells?: never; capacity?: never; slots?: never }>(`/api/games/${encodeURIComponent(gameId)}/actions/door`, {
+  return send<{ cell: MapCell; cells?: never; bagVersion?: never; capacity?: never; slots?: never }>(`/api/games/${encodeURIComponent(gameId)}/actions/door`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
   });
 }
 
@@ -115,7 +114,7 @@ export function strikeTree(
 async function send<T>(url: string, init?: RequestInit): Promise<MapResult<T>> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'include', ...init });
+    response = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000), ...init });
   } catch {
     return { ok: false, status: 0, code: 'unknown', message: mapErrorMessage.unknown };
   }

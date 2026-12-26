@@ -36,21 +36,25 @@ type occupant struct {
 // Service tracks who is inside a game and forwards their positions.
 // Active occupants and durable resume points are separate.
 type Service struct {
-	hub       *realtime.Hub
-	games     Games
-	mu        sync.Mutex
-	occupants map[string]map[string]*occupant
-	positions positionStore
-	pending   map[positionKey]Coordinates
-	wake      chan struct{}
-	stopping  bool
+	hub        *realtime.Hub
+	games      Games
+	mu         sync.Mutex
+	occupants  map[string]map[string]*occupant
+	barriers   map[string]map[tile]*barrier
+	committing map[string]int
+	positions  positionStore
+	pending    map[positionKey]Coordinates
+	wake       chan struct{}
+	stopping   bool
 }
 
 func New(hub *realtime.Hub, games Games) *Service {
 	return &Service{
-		hub:       hub,
-		games:     games,
-		occupants: map[string]map[string]*occupant{},
+		hub:        hub,
+		games:      games,
+		occupants:  map[string]map[string]*occupant{},
+		barriers:   map[string]map[tile]*barrier{},
+		committing: map[string]int{},
 	}
 }
 
@@ -94,10 +98,19 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 		s.mu.Unlock()
 		return nil
 	}
+	requested := point
+	point, ok := s.admissionPointLocked(env.Room, client.PlayerID(), point)
+	if !ok {
+		s.mu.Unlock()
+		return s.fail(client, ErrInvalidMessage)
+	}
 	others, color, fresh := s.admit(client, env.Room, point)
 	s.record(gameID, client.PlayerID(), point)
 	s.mu.Unlock()
 
+	if point != requested {
+		s.send(client, "positionCorrection", env.Room, correction{X: point.x, Y: point.y})
+	}
 	s.send(client, "snapshot", env.Room, snapshotBody{Players: others, Color: color})
 	kind := "moved"
 	if fresh {
@@ -133,6 +146,12 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 		s.mu.Unlock()
 		return s.fail(client, ErrNotInRoom)
 	}
+	if s.crossesBarrierLocked(env.Room, current, point) {
+		safe := correction{X: current.x, Y: current.y, Ack: point.ack}
+		s.mu.Unlock()
+		s.send(client, "positionCorrection", env.Room, safe)
+		return nil
+	}
 	current.x = point.x
 	current.y = point.y
 	s.record(gameID, client.PlayerID(), point)
@@ -164,6 +183,9 @@ func (s *Service) Disconnect(client *realtime.Client) {
 		delete(occupants, client.PlayerID())
 		if len(occupants) == 0 {
 			delete(s.occupants, room)
+			if s.committing[room] == 0 {
+				delete(s.barriers, room)
+			}
 		}
 		rooms = append(rooms, room)
 	}
@@ -313,10 +335,5 @@ func validCoord(value float64) bool {
 func (s *Service) Occupied(gameID string, x, y int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, p := range s.occupants[Room(gameID)] {
-		if math.Abs(p.x/32-(float64(x)+0.5)) <= 0.8 && math.Abs(p.y/32-(float64(y)+0.5)) <= 0.8 {
-			return true
-		}
-	}
-	return false
+	return s.occupiedLocked(Room(gameID), tile{x, y})
 }

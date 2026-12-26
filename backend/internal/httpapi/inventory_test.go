@@ -46,7 +46,7 @@ func TestInventoryHandler(t *testing.T) {
 	})
 
 	t.Run("slot", func(t *testing.T) {
-		bags := &fakeInventory{bag: inventory.Inventory{Capacity: inventory.Capacity, Slots: []inventory.Slot{item}}}
+		bags := &fakeInventory{bag: inventory.Inventory{BagVersion: 21, Capacity: inventory.Capacity, Slots: []inventory.Slot{item}}}
 		mux := http.NewServeMux()
 		RegisterInventory(mux, bags, &fakeAuth{current: owner})
 		rec := request(t, mux, http.MethodGet, "/api/games/"+gameID+"/inventory", "", cookies)
@@ -57,7 +57,7 @@ func TestInventoryHandler(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if len(body.Slots) != 1 || body.Slots[0].Index != 4 || body.Slots[0].Quantity != 2 || body.Slots[0].Item.Slug != "wood" {
+		if body.BagVersion != 21 || len(body.Slots) != 1 || body.Slots[0].Index != 4 || body.Slots[0].Quantity != 2 || body.Slots[0].Item.Slug != "wood" {
 			t.Fatalf("body %+v", body)
 		}
 	})

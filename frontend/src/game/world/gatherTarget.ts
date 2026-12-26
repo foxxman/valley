@@ -47,6 +47,7 @@ export type ActionKind = (typeof ActionKind)[keyof typeof ActionKind];
 
 export type ActionTarget = {
   action: ActionKind;
+  roofPlan?: string;
   x: number;
   y: number;
   kind: string;

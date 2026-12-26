@@ -42,12 +42,12 @@ export function craftRecipe(gameId: string, recipe: string, station?: Position):
 async function send<T>(url: string, init?: RequestInit): Promise<CraftResult<T>> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'include', ...init });
+    response = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000), ...init });
   } catch {
     return { ok: false, status: 0, code: 'unknown', message: craftErrorMessage.unknown };
   }
   const payload = (await response.json().catch(() => null)) as T | ErrorPayload | null;
-  if (!response.ok) {
+  if (!response.ok || !payload) {
     const rawCode = isErrorPayload(payload) ? payload.error?.code : undefined;
     const code = (rawCode && knownCodes[rawCode]) || 'unknown';
     return {

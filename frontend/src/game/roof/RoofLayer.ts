@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
 import type { ChunkWorld } from '../world/chunkWorld';
 import { visibleChunks } from '../visual/viewport';
-import { cellKey, type Cell } from './plan';
+import { cellKey, roofConfirmation, type Cell } from './plan';
 import { roofFrame } from './tiles';
 import { currentRoom, exteriorEntrances, revealedRoom, roofSurface, type Entrance } from './visibility';
 
@@ -11,6 +11,7 @@ export class RoofLayer {
   private readonly tiles = new Map<string, Phaser.GameObjects.Image>();
   private readonly eaves: Phaser.GameObjects.Graphics;
   private entrances: Entrance[] = [];
+  private confirmation?: { key: string; plan: string };
   private revealed = new Set<string>();
   private surface = new Map<string, Cell>();
   private dirty = true;
@@ -32,6 +33,19 @@ export class RoofLayer {
     return this.revealed.has(cellKey(x, y)) ? this.revealed.size : 0;
   }
 
+  confirmationAt(x: number, y: number): string | undefined {
+    const key = cellKey(x, y);
+    if (!this.revealed.has(key)) return;
+    if (this.confirmation?.key !== key) {
+      const cells = Array.from(this.revealed, coordinate => {
+        const [x, y] = coordinate.split(',').map(Number);
+        return {x, y};
+      });
+      this.confirmation = {key, plan: roofConfirmation({x, y}, cells)};
+    }
+    return this.confirmation.plan;
+  }
+
   hiddenAt(x: number, y: number): boolean {
     return !!this.world.roofAt(x, y) && !this.revealed.has(cellKey(x, y));
   }
@@ -41,6 +55,7 @@ export class RoofLayer {
     const changed = focus ? !this.revealed.has(cellKey(focus.x, focus.y)) : this.revealed.size > 0;
     if (this.dirty || changed) {
       this.dirty = false;
+      this.confirmation = undefined;
       this.revealed = revealedRoom(this.world, focus);
       this.surface = roofSurface(this.world.roofCells(), this.revealed);
       this.entrances = exteriorEntrances(this.world, this.revealed);

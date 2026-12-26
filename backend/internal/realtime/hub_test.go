@@ -49,3 +49,59 @@ func TestRouterUnknownType(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestMovementBackpressureReservesReliableSpace(t *testing.T) {
+	c := NewHub().Add("observer", "observer")
+	move := func(id string, x int) Envelope {
+		env, err := NewEnvelope("moved", "game:g", map[string]any{"playerId": id, "x": x})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	for i := 0; i < cap(c.events)/2; i++ {
+		c.Send(move("a", i))
+	}
+	c.Send(move("a", 90))
+	c.Send(move("b", 91))
+	c.Send(move("a", 92))
+	c.Send(Envelope{Type: "map"})
+	left := move("b", 0)
+	left.Type = "left"
+	c.Send(left)
+	var gotMap, gotLeft bool
+	var last string
+	for len(c.Events()) > 0 {
+		env := <-c.Events()
+		c.refillMoves()
+		switch env.Type {
+		case "map":
+			gotMap = true
+		case "left":
+			gotLeft = true
+		case "moved":
+			if string(env.Payload) == string(move("b", 91).Payload) {
+				t.Fatal("replayed a departed player")
+			}
+			last = string(env.Payload)
+		}
+	}
+	if !gotMap || !gotLeft || last != string(move("a", 92).Payload) {
+		t.Fatal(gotMap, gotLeft, last)
+	}
+}
+
+func TestReliableOverflowRequestsReconnect(t *testing.T) {
+	c := NewHub().Add("observer", "observer")
+	for i := 0; i < cap(c.events); i++ {
+		c.Send(Envelope{Type: "map"})
+	}
+	c.Send(Envelope{Type: "chest"})
+	select {
+	case <-c.overflow:
+	default:
+		t.Fatal("lost update without reconnect")
+	}
+	c.Send(Envelope{Type: "map"})
+	c.closeSend()
+}

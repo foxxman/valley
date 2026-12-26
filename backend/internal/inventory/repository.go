@@ -16,14 +16,6 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-func (r *Repository) List(ctx context.Context, gameID, playerID string) ([]Slot, error) {
-	return listSlots(ctx, r.pool, gameID, playerID, false)
-}
-
-func (r *Repository) ListTx(ctx context.Context, tx pgx.Tx, gameID, playerID string) ([]Slot, error) {
-	return listSlots(ctx, tx, gameID, playerID, false)
-}
-
 type stackPlacement struct {
 	index  int
 	add    int

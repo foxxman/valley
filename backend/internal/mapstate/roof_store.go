@@ -6,17 +6,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// LockBuilding serializes structural edits and salvage in one game. Acquire
-// it before any individual cell or bag lock. A room scan also depends on
-// absent rows, so individual SELECT FOR UPDATE locks would not suffice.
-func LockBuilding(ctx context.Context, tx pgx.Tx, gameID string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext('building'))`, gameID)
-	return err
-}
-
 func readRoofPlan(ctx context.Context, tx pgx.Tx, gameID string, at point) (roofPlan, error) {
 	// Also include the far edge when starting on a broken boundary wall.
-	const radius = roomSpan + 1
+	const radius = roofRadius
 	rows, err := tx.Query(ctx, `SELECT x,y,layer,value FROM map_cells
 		WHERE game_id=$1 AND x BETWEEN $2 AND $3 AND y BETWEEN $4 AND $5
 		AND layer IN ('feature','roof') AND value IS NOT NULL`, gameID,
@@ -55,7 +47,6 @@ func writeRoof(ctx context.Context, tx pgx.Tx, gameID string, tiles []point, val
 	xs, ys := roofCoordinates(tiles)
 	changes := make([]Cell, len(tiles))
 	for i, p := range tiles {
-
 		changes[i] = Cell{X: p.x, Y: p.y, Layers: map[string]*string{LayerRoof: value}}
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO map_cells(game_id,x,y,layer,value)
@@ -67,11 +58,8 @@ func writeRoof(ctx context.Context, tx pgx.Tx, gameID string, tiles []point, val
 	return changes, nil
 }
 
-// CoverRoom is committed by the caller only after paying for every cell.
-func CoverRoom(ctx context.Context, tx pgx.Tx, gameID string, x, y int) ([]Cell, error) {
-	if err := LockBuilding(ctx, tx, gameID); err != nil {
-		return nil, err
-	}
+// CoverRoom requires LockBuilding before checking reach. The caller commits only after paying for every cell.
+func CoverRoom(ctx context.Context, tx pgx.Tx, gameID string, x, y int, confirmed string) ([]Cell, error) {
 	start := point{x, y}
 	r, err := readRoofPlan(ctx, tx, gameID, start)
 	if err != nil {
@@ -80,6 +68,9 @@ func CoverRoom(ctx context.Context, tx pgx.Tx, gameID string, x, y int) ([]Cell,
 	tiles, err := r.room(start)
 	if err != nil {
 		return nil, err
+	}
+	if roofConfirmation(start, tiles) != confirmed {
+		return nil, ErrRoofChanged
 	}
 	value := RoofTile
 	return writeRoof(ctx, tx, gameID, tiles, &value)
@@ -130,11 +121,8 @@ func Collapse(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind stri
 	return cells, nil
 }
 
-// RemoveRoof clears only the connected component above the player.
-func RemoveRoof(ctx context.Context, tx pgx.Tx, gameID string, x, y int) ([]Cell, error) {
-	if err := LockBuilding(ctx, tx, gameID); err != nil {
-		return nil, err
-	}
+// RemoveRoof requires LockBuilding and clears only the connected component above the player.
+func RemoveRoof(ctx context.Context, tx pgx.Tx, gameID string, x, y int, confirmed string) ([]Cell, error) {
 	at := point{x, y}
 	r, err := readRoofPlan(ctx, tx, gameID, at)
 	if err != nil {
@@ -143,6 +131,9 @@ func RemoveRoof(ctx context.Context, tx pgx.Tx, gameID string, x, y int) ([]Cell
 	tiles := r.connectedRoof(at)
 	if len(tiles) == 0 {
 		return nil, nil
+	}
+	if roofConfirmation(at, tiles) != confirmed {
+		return nil, ErrRoofChanged
 	}
 	return writeRoof(ctx, tx, gameID, tiles, nil)
 }

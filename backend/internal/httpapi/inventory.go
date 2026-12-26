@@ -12,8 +12,9 @@ type InventoryService interface {
 }
 
 type inventoryBody struct {
-	Capacity int                 `json:"capacity" example:"20"`
-	Slots    []inventorySlotBody `json:"slots"`
+	BagVersion int64               `json:"bagVersion"`
+	Capacity   int                 `json:"capacity" example:"20"`
+	Slots      []inventorySlotBody `json:"slots"`
 } //@name inventory
 
 type inventorySlotBody struct {
@@ -68,8 +69,9 @@ func (h *inventoryHandler) list(w http.ResponseWriter, r *http.Request) {
 
 func toInventoryBody(bag inventory.Inventory) inventoryBody {
 	body := inventoryBody{
-		Capacity: bag.Capacity,
-		Slots:    make([]inventorySlotBody, 0, len(bag.Slots)),
+		BagVersion: bag.BagVersion,
+		Capacity:   bag.Capacity,
+		Slots:      make([]inventorySlotBody, 0, len(bag.Slots)),
 	}
 	for _, slot := range bag.Slots {
 		body.Slots = append(body.Slots, inventorySlotBody{

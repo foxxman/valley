@@ -4,12 +4,12 @@ import type { Cell } from './plan';
 // requires releasing R before another attempt (R also rotates placement).
 export class RoofRemoval {
   private pressed = false;
-  private start?: Cell & { time: number };
+  private start?: Cell & { time: number; plan?: string };
 
-  update(time: number, down: boolean, tile: Cell | null) {
-    if (down && !this.pressed && tile) this.start = {...tile, time};
+  update(time: number, down: boolean, tile: Cell | null, plan?: string) {
+    if (down && !this.pressed && tile) this.start = {...tile, time, plan};
     this.pressed = down;
-    if (!down || !tile || this.start?.x !== tile.x || this.start.y !== tile.y) {
+    if (!down || !tile || this.start?.x !== tile.x || this.start.y !== tile.y || this.start.plan !== plan) {
       this.start = undefined;
       return 0;
     }
