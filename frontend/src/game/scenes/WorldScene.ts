@@ -13,6 +13,8 @@ import { ChunkWorld } from '../world/chunkWorld';
 import { FLORA_ASSET } from '../world/flora';
 import { actionTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
 import { resolveTerrainVisual } from '../world/terrainVisual';
+import { GLINT, grassKey, INNER_TIP, registerGround, rockKey, shardKey } from '../visual/ground';
+import { grassTone, variation, VARIANTS } from '../visual/variation';
 import { TileType } from '../world/tiles';
 
 type ChunkVisuals = Phaser.GameObjects.GameObject[];
@@ -80,6 +82,7 @@ export class WorldScene extends Phaser.Scene {
     }
     const { tileSize, chunkSize } = gameEnv;
     this.tileSize = tileSize;
+    registerGround(this);
     this.world = new ChunkWorld(session.worldSeed, chunkSize);
     this.world.loadCells(session.cells);
 
@@ -398,6 +401,7 @@ export class WorldScene extends Phaser.Scene {
       .setDepth(0);
     chunkTexture.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
 
+    const visuals: ChunkVisuals = [chunkTexture];
     const stamp = this.make.image({ key: AssetKey.Grass, add: false }).setOrigin(0.5, 0.5);
     const drawStamp = (textureKey: string, lx: number, ly: number, angle: number) => {
       stamp.setTexture(textureKey);
@@ -415,7 +419,31 @@ export class WorldScene extends Phaser.Scene {
         const tx = originTileX + lx;
         const ty = originTileY + ly;
         const visual = resolveTerrainVisual(this.world, tx, ty);
-        drawStamp(visual.key, lx, ly, visual.angle);
+        const hash = variation(this.world.seed, tx, ty);
+        if (visual.key === AssetKey.Grass || visual.key === AssetKey.Stone || visual.key === AssetKey.StoneShards) {
+          drawStamp(grassKey(grassTone(this.world.seed, tx, ty), hash % VARIANTS), lx, ly, 0);
+          if (visual.key === AssetKey.Stone) {
+            drawStamp(rockKey(hash % 3), lx, ly, 0);
+          } else if (visual.key === AssetKey.StoneShards) {
+            // Ridges never cross a chunk edge. Only the inner ring is dense.
+            const nearRock = [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) =>
+              lx + dx >= 0 && lx + dx < size &&
+              chunk.tiles[(ly + dy) * size + lx + dx] === TileType.Stone));
+            if ((hash >>> 8) % 100 < (nearRock ? 80 : 25)) {
+              drawStamp(shardKey((hash >>> 16) % VARIANTS), lx, ly, 0);
+            }
+          }
+        } else {
+          drawStamp(visual.key, lx, ly, visual.angle);
+          visual.extraTips?.forEach((angle) => drawStamp(INNER_TIP, lx, ly, angle));
+          if (!chunk.flora[ly * size + lx] && hash % 4 === 0) {
+            const sparkle = this.add.sprite((tx + 0.5) * this.tileSize, (ty + 0.5) * this.tileSize, GLINT + '-0')
+              .setDisplaySize(this.tileSize, this.tileSize)
+              .setDepth(1)
+              .play({ key: GLINT, startFrame: (hash >>> 8) % 8 });
+            visuals.push(sparkle);
+          }
+        }
 
         if (chunk.trees[ly * size + lx]) {
           drawStamp(AssetKey.TreeSmall, lx, ly, 0);
@@ -429,7 +457,7 @@ export class WorldScene extends Phaser.Scene {
     }
 
     stamp.destroy();
-    this.chunkVisuals.set(key, [chunkTexture]);
+    this.chunkVisuals.set(key, visuals);
   }
 
   private cullFarChunks(tileX: number, tileY: number, keepRadiusChunks: number): void {

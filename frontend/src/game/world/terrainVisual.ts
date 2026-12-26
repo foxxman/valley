@@ -21,6 +21,7 @@ const Diag = {
 export type TerrainVisual = {
   key: AssetKey;
   angle: number;
+  extraTips?: number[];
 };
 
 type NeighborMask = {
@@ -49,94 +50,29 @@ function landNeighborsAt(world: ChunkWorld, x: number, y: number): NeighborMask 
   return { cardinal, diagonal };
 }
 
-/**
- * Визуал берега для клетки Water.
- *
- * Правила (приоритет сверху вниз):
- * 1. Две соседние стороны суши → внешний угол (суша огибает воду).
- * 2. Одна сторона суши → прямой берег.
- * 3. Иная ортогональная суша (канал/тупик) → запасной берег
- *    (никогда не water.png рядом с сушей).
- * 4. Нет ортогональной суши, но есть диагональная → внутренний уголок.
- * 5. Иначе → чистая вода (только внутри озера).
- *
- * Базовые ориентации (angle 0, по часовой в Phaser):
- * - straight: трава СВЕРХУ
- * - corner (внешний): трава ВЕРХ-ЛЕВО
- * - corner_inner: уголок травы ВЕРХ-ЛЕВО
- */
-function waterShoreVisual(neighbors: NeighborMask): TerrainVisual {
-  const { N, E, S, W } = Bit;
-  const { NE, SE, SW, NW } = Diag;
-  const { cardinal, diagonal } = neighbors;
+const sides = [Bit.N, Bit.E, Bit.S, Bit.W];
+const corners = [Bit.N | Bit.W, Bit.N | Bit.E, Bit.S | Bit.E, Bit.S | Bit.W];
+const diagonals = [Diag.NW, Diag.NE, Diag.SE, Diag.SW];
 
-  const outerCornerByMask: Record<number, number> = {
-    [N | W]: 0,
-    [N | E]: 90,
-    [S | E]: 180,
-    [S | W]: 270,
-  };
-
-  if (cardinal in outerCornerByMask) {
-    return { key: AssetKey.ShoreCorner, angle: outerCornerByMask[cardinal]! };
+/** Each diagonal needs its own tip unless an adjacent edge already covers it. */
+function waterShoreVisual({ cardinal, diagonal }: NeighborMask): TerrainVisual {
+  const tips: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    if ((diagonal & diagonals[i]) && !(cardinal & corners[i])) tips.push(i * 90);
   }
 
-  const straightByMask: Record<number, number> = {
-    [N]: 0,
-    [E]: 90,
-    [S]: 180,
-    [W]: 270,
-  };
-
-  if (cardinal in straightByMask) {
-    return { key: AssetKey.ShoreStraight, angle: straightByMask[cardinal]! };
+  // Keep the fallback for narrow channels and dead ends from snapshots.
+  const corner = corners.findIndex((pair) => (cardinal & pair) === pair);
+  if (corner !== -1) {
+    return { key: AssetKey.ShoreCorner, angle: corner * 90, extraTips: tips };
   }
-
-  // Запасной берег: при любой ортогональной суше нельзя показывать water.png.
-  if (cardinal !== 0) {
-    const cornerPairs: Array<readonly [number, number]> = [
-      [N | W, 0],
-      [N | E, 90],
-      [S | E, 180],
-      [S | W, 270],
-    ];
-    for (const [bits, angle] of cornerPairs) {
-      if ((cardinal & bits) === bits) {
-        return { key: AssetKey.ShoreCorner, angle };
-      }
-    }
-
-    const straightBits: Array<readonly [number, number]> = [
-      [N, 0],
-      [E, 90],
-      [S, 180],
-      [W, 270],
-    ];
-    for (const [bit, angle] of straightBits) {
-      if ((cardinal & bit) !== 0) {
-        return { key: AssetKey.ShoreStraight, angle };
-      }
-    }
+  const side = sides.findIndex((bit) => cardinal & bit);
+  if (side !== -1) {
+    return { key: AssetKey.ShoreStraight, angle: side * 90, extraTips: tips };
   }
-
-  // Внутренний уголок только без ортогональной суши.
-  const innerCornerByDiag: Record<number, number> = {
-    [NW]: 0,
-    [NE]: 90,
-    [SE]: 180,
-    [SW]: 270,
-  };
-
-  const diagOrder = [NW, NE, SE, SW] as const;
-  for (const bit of diagOrder) {
-    if ((diagonal & bit) !== 0) {
-      return {
-        key: AssetKey.ShoreCornerInner,
-        angle: innerCornerByDiag[bit]!,
-      };
-    }
+  if (tips.length) {
+    return { key: AssetKey.ShoreCornerInner, angle: tips[0], extraTips: tips.slice(1) };
   }
-
   return { key: AssetKey.Water, angle: 0 };
 }
 
