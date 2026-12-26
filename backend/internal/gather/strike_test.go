@@ -15,7 +15,7 @@ import (
 func TestStrikeTenHitsGrantWood(t *testing.T) {
 	world := newWorld(t)
 	playerID := world.player(t)
-	const tileX, tileY = 3, 4
+	const tileX, tileY = 13, 7
 	world.stand(t, playerID, tileX, tileY)
 	ctx := context.Background()
 
@@ -62,7 +62,7 @@ func TestStrikeTenHitsGrantWood(t *testing.T) {
 func TestStrikeStoneBecomesGrassAndGrantsFive(t *testing.T) {
 	world := newWorld(t)
 	playerID := world.player(t)
-	const tileX, tileY = 4, 9
+	const tileX, tileY = 3, 8
 	world.stand(t, playerID, tileX, tileY)
 	ctx := context.Background()
 
@@ -110,31 +110,31 @@ func TestStrikeStoneBecomesGrassAndGrantsFive(t *testing.T) {
 func TestStrikeFullBagStillDamagesUntilBreak(t *testing.T) {
 	world := newWorld(t)
 	playerID := world.player(t)
-	world.stand(t, playerID, 2, 2)
+	world.stand(t, playerID, 2, 1)
 	world.fillBag(t, playerID)
 	ctx := context.Background()
 
-	result, err := world.svc.Strike(ctx, world.gameID, playerID, 2, 2, "tree")
+	result, err := world.svc.Strike(ctx, world.gameID, playerID, 2, 1, "tree")
 	if err != nil || result.Broken {
 		t.Fatalf("first err %v broken %v", err, result.Broken)
 	}
-	world.assertLayer(t, 2, 2, mapstate.LayerDurability, strPtr("9"))
+	world.assertLayer(t, 2, 1, mapstate.LayerDurability, strPtr("9"))
 	if got := world.woodQuantity(t, playerID); got != 0 {
 		t.Fatalf("wood %d", got)
 	}
 
 	if _, err := world.pool.Exec(ctx, `
 		UPDATE map_cells SET value = '1'
-		WHERE game_id = $1::uuid AND x = 2 AND y = 2 AND layer = 'durability'
+		WHERE game_id = $1::uuid AND x = 2 AND y = 1 AND layer = 'durability'
 	`, world.gameID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = world.svc.Strike(ctx, world.gameID, playerID, 2, 2, "tree")
+	_, err = world.svc.Strike(ctx, world.gameID, playerID, 2, 1, "tree")
 	if !errors.Is(err, ErrBagFull) {
 		t.Fatalf("last %v", err)
 	}
-	world.assertLayer(t, 2, 2, mapstate.LayerDurability, strPtr("1"))
-	if present, _ := world.layerValue(t, 2, 2, mapstate.LayerTree); present {
+	world.assertLayer(t, 2, 1, mapstate.LayerDurability, strPtr("1"))
+	if present, _ := world.layerValue(t, 2, 1, mapstate.LayerTree); present {
 		t.Fatal("tree was cleared")
 	}
 	if got := world.woodQuantity(t, playerID); got != 0 {
@@ -165,7 +165,7 @@ func TestStrikeConcurrentHitsStack(t *testing.T) {
 	world := newWorld(t)
 	first := world.player(t)
 	second := world.player(t)
-	const tileX, tileY = 6, 1
+	const tileX, tileY = 5, 11
 	world.stand(t, first, tileX, tileY)
 	world.stand(t, second, tileX, tileY)
 	ctx := context.Background()
@@ -202,7 +202,7 @@ func TestStrikeConcurrentLastHitGrantsOnce(t *testing.T) {
 	world := newWorld(t)
 	first := world.player(t)
 	second := world.player(t)
-	const tileX, tileY = 7, 7
+	const tileX, tileY = 6, 11
 	world.stand(t, first, tileX, tileY)
 	world.stand(t, second, tileX, tileY)
 	ctx := context.Background()
@@ -272,7 +272,7 @@ func TestStrikeConcurrentLastHitGrantsOnce(t *testing.T) {
 func TestStrikeSplitsWoodAcrossSlots(t *testing.T) {
 	world := newWorld(t)
 	playerID := world.player(t)
-	world.stand(t, playerID, 4, 8)
+	world.stand(t, playerID, 13, 6)
 	ctx := context.Background()
 	if _, err := world.pool.Exec(ctx, `
 		INSERT INTO inventory_slots (game_id, player_id, slot_index, item_id, quantity)
@@ -290,12 +290,12 @@ func TestStrikeSplitsWoodAcrossSlots(t *testing.T) {
 	}
 	if _, err := world.pool.Exec(ctx, `
 		INSERT INTO map_cells (game_id, x, y, layer, value)
-		VALUES ($1::uuid, 4, 8, 'durability', '1')
+		VALUES ($1::uuid, 13, 6, 'durability', '1')
 	`, world.gameID); err != nil {
 		t.Fatal(err)
 	}
 
-	result, err := world.svc.Strike(ctx, world.gameID, playerID, 4, 8, "tree")
+	result, err := world.svc.Strike(ctx, world.gameID, playerID, 13, 6, "tree")
 	if err != nil || !result.Broken {
 		t.Fatalf("err %v broken %v", err, result.Broken)
 	}
@@ -307,7 +307,7 @@ func TestStrikeSplitsWoodAcrossSlots(t *testing.T) {
 func TestStrikeRejectsWoodWhenNoSlotCanTakeTheRemainder(t *testing.T) {
 	world := newWorld(t)
 	playerID := world.player(t)
-	world.stand(t, playerID, 9, 1)
+	world.stand(t, playerID, 12, 1)
 	ctx := context.Background()
 	if _, err := world.pool.Exec(ctx, `
 		INSERT INTO inventory_slots (game_id, player_id, slot_index, item_id, quantity)
@@ -325,16 +325,16 @@ func TestStrikeRejectsWoodWhenNoSlotCanTakeTheRemainder(t *testing.T) {
 	}
 	if _, err := world.pool.Exec(ctx, `
 		INSERT INTO map_cells (game_id, x, y, layer, value)
-		VALUES ($1::uuid, 9, 1, 'durability', '1')
+		VALUES ($1::uuid, 12, 1, 'durability', '1')
 	`, world.gameID); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := world.svc.Strike(ctx, world.gameID, playerID, 9, 1, "tree")
+	_, err := world.svc.Strike(ctx, world.gameID, playerID, 12, 1, "tree")
 	if !errors.Is(err, ErrBagFull) {
 		t.Fatalf("err %v", err)
 	}
-	world.assertLayer(t, 9, 1, mapstate.LayerDurability, strPtr("1"))
+	world.assertLayer(t, 12, 1, mapstate.LayerDurability, strPtr("1"))
 	if got := world.woodQuantity(t, playerID); got != 97 {
 		t.Fatalf("wood %d", got)
 	}

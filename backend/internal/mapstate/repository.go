@@ -19,15 +19,17 @@ type Hit struct {
 	Gone      bool
 }
 
-// Clear is the layer written when a node breaks.
-// A nil Value clears the layer. A stored value equal to Value means the node is already gone.
-type Clear struct {
-	Layer string
-	Value *string
+// Node identifies a breakable object on one layer. A journal row replaces
+// the generator's answer, including a NULL row for an already removed tree.
+type Node struct {
+	Layer        string
+	Generated    bool
+	PresentValue string
+	ClearedValue *string
 }
 
 // FloraClaim is the result of trying to take the flora layer inside a transaction.
-// Inserted means this transaction created the clear row and should grant the requested kind.
+// Inserted means this transaction created the clear row and must validate the seed.
 // Held is a flower slug that was already stored and is now cleared; grant Held, not the request.
 // Taken means the cell is not a flower anymore.
 type FloraClaim struct {
@@ -116,9 +118,9 @@ func (r *Repository) ClaimFlora(ctx context.Context, tx pgx.Tx, gameID string, x
 // Hit applies damage inside the caller's transaction.
 // An advisory lock covers the first blow, when neither row exists yet and
 // FOR UPDATE would lock nothing. Callers lock the bag only after this returns.
-func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, maxDurability, damage int, clear Clear) (Hit, error) {
-	if maxDurability < 1 || damage < 1 || clear.Layer == "" {
-		return Hit{}, fmt.Errorf("hit durability %d damage %d layer %q", maxDurability, damage, clear.Layer)
+func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, maxDurability, damage int, node Node) (Hit, error) {
+	if maxDurability < 1 || damage < 1 || node.Layer == "" {
+		return Hit{}, fmt.Errorf("hit durability %d damage %d layer %q", maxDurability, damage, node.Layer)
 	}
 	lockKey := fmt.Sprintf("cell:%d,%d", x, y)
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, gameID, lockKey); err != nil {
@@ -131,14 +133,13 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		WHERE game_id = $1::uuid AND x = $2 AND y = $3
 			AND layer IN ($4, $5)
 		FOR UPDATE
-	`, gameID, x, y, clear.Layer, LayerDurability)
+	`, gameID, x, y, node.Layer, LayerDurability)
 	if err != nil {
 		return Hit{}, fmt.Errorf("lock node: %w", err)
 	}
 	defer rows.Close()
 
-	var clearValue *string
-	var clearSeen bool
+	present := node.Generated
 	var durability *string
 	var durabilitySeen bool
 	for rows.Next() {
@@ -147,9 +148,8 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		if err := rows.Scan(&layer, &value); err != nil {
 			return Hit{}, fmt.Errorf("lock node: %w", err)
 		}
-		if layer == clear.Layer {
-			clearValue = value
-			clearSeen = true
+		if layer == node.Layer {
+			present = value != nil && *value == node.PresentValue
 		}
 		if layer == LayerDurability {
 			durability = value
@@ -159,7 +159,7 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	if err := rows.Err(); err != nil {
 		return Hit{}, fmt.Errorf("lock node: %w", err)
 	}
-	if clearSeen && sameValue(clearValue, clear.Value) {
+	if !present {
 		return Hit{Gone: true}, nil
 	}
 	if durabilitySeen && durability == nil {
@@ -182,20 +182,13 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		}
 		return Hit{Remaining: next}, nil
 	}
-	if err := upsertCell(ctx, tx, gameID, x, y, clear.Layer, clear.Value); err != nil {
+	if err := upsertCell(ctx, tx, gameID, x, y, node.Layer, node.ClearedValue); err != nil {
 		return Hit{}, err
 	}
 	if err := upsertCell(ctx, tx, gameID, x, y, LayerDurability, nil); err != nil {
 		return Hit{}, err
 	}
 	return Hit{Broken: true}, nil
-}
-
-func sameValue(left, right *string) bool {
-	if left == nil || right == nil {
-		return left == nil && right == nil
-	}
-	return *left == *right
 }
 
 func upsertCell(ctx context.Context, tx pgx.Tx, gameID string, x, y int, layer string, value *string) error {

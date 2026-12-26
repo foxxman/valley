@@ -13,22 +13,22 @@ type drop struct {
 }
 
 type node struct {
-	Max   int
-	Loot  []drop
-	Clear mapstate.Clear
+	Max    int
+	Loot   []drop
+	Target mapstate.Node
 }
 
 func breakable(kind string) (node, bool) {
 	nodes := map[string]node{
 		"tree": {
-			Max:   10,
-			Loot:  []drop{{Slug: "wood", Quantity: 4}},
-			Clear: mapstate.Clear{Layer: mapstate.LayerTree},
+			Max:    10,
+			Loot:   []drop{{Slug: "wood", Quantity: 4}},
+			Target: mapstate.Node{Layer: mapstate.LayerTree, PresentValue: "present"},
 		},
 		"stone": {
-			Max:   20,
-			Loot:  []drop{{Slug: "stone", Quantity: 5}},
-			Clear: mapstate.Clear{Layer: mapstate.LayerTerrain, Value: &grassTile},
+			Max:    20,
+			Loot:   []drop{{Slug: "stone", Quantity: 5}},
+			Target: mapstate.Node{Layer: mapstate.LayerTerrain, PresentValue: "stone", ClearedValue: &grassTile},
 		},
 	}
 	found, ok := nodes[kind]

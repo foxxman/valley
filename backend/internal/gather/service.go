@@ -11,6 +11,7 @@ import (
 	"game/backend/internal/game"
 	"game/backend/internal/inventory"
 	"game/backend/internal/mapstate"
+	"game/backend/internal/worldgen"
 )
 
 var (
@@ -27,7 +28,7 @@ type txBeginner interface {
 type Cells interface {
 	List(ctx context.Context, gameID string) ([]mapstate.Cell, error)
 	ClaimFlora(ctx context.Context, tx pgx.Tx, gameID string, x, y int) (mapstate.FloraClaim, error)
-	Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, maxDurability, damage int, clear mapstate.Clear) (mapstate.Hit, error)
+	Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, maxDurability, damage int, target mapstate.Node) (mapstate.Hit, error)
 }
 
 type Bags interface {
@@ -81,6 +82,20 @@ func (s *Service) List(ctx context.Context, gameID string) ([]mapstate.Cell, err
 	return cells, nil
 }
 
+// actionCell checks the player's distance and resolves the base cell before
+// opening a transaction. The journal itself must be checked under lock.
+func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y int) (worldgen.Cell, error) {
+	g, err := s.games.Find(ctx, gameID)
+	if err != nil {
+		return worldgen.Cell{}, err
+	}
+	pixelX, pixelY, ok := s.presence.Position(gameID, playerID)
+	if !ok || !inReach(pixelX, pixelY, x, y) {
+		return worldgen.Cell{}, ErrNotInReach
+	}
+	return worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
+}
+
 // Gather claims the flora cell and grants one item in a single transaction.
 // The cell is locked before the bag so two players cannot deadlock.
 // A full bag rolls the claim back and leaves the flower on the map.
@@ -88,14 +103,10 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	if !mapstate.IsFlower(kind) {
 		return Result{}, ErrInvalidKind
 	}
-	if _, err := s.games.Find(ctx, gameID); err != nil {
+	base, err := s.actionCell(ctx, gameID, playerID, x, y)
+	if err != nil {
 		return Result{}, err
 	}
-	pixelX, pixelY, ok := s.presence.Position(gameID, playerID)
-	if !ok || !inReach(pixelX, pixelY, x, y) {
-		return Result{}, ErrNotInReach
-	}
-
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Result{}, err
@@ -109,10 +120,13 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	if claim.Taken {
 		return Result{}, ErrAlreadyTaken
 	}
-	slug := kind
-	if claim.Held != "" {
-		slug = claim.Held
-	} else if !claim.Inserted {
+	slug := claim.Held
+	if claim.Inserted {
+		if base.Flora != kind {
+			return Result{}, ErrAlreadyTaken
+		}
+		slug = base.Flora
+	} else if slug == "" {
 		return Result{}, fmt.Errorf("claim flora %s %d,%d", gameID, x, y)
 	}
 
@@ -155,21 +169,18 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	if !ok {
 		return StrikeResult{}, ErrInvalidKind
 	}
-	if _, err := s.games.Find(ctx, gameID); err != nil {
+	base, err := s.actionCell(ctx, gameID, playerID, x, y)
+	if err != nil {
 		return StrikeResult{}, err
 	}
-	pixelX, pixelY, ok := s.presence.Position(gameID, playerID)
-	if !ok || !inReach(pixelX, pixelY, x, y) {
-		return StrikeResult{}, ErrNotInReach
-	}
-
+	node.Target.Generated = (kind == "tree" && base.Tree) || (kind == "stone" && base.Terrain == "stone")
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StrikeResult{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	hit, err := s.cells.Hit(ctx, tx, gameID, x, y, node.Max, handDamage, node.Clear)
+	hit, err := s.cells.Hit(ctx, tx, gameID, x, y, node.Max, handDamage, node.Target)
 	if err != nil {
 		return StrikeResult{}, err
 	}
@@ -199,7 +210,7 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 		return StrikeResult{}, err
 	}
 
-	cell := brokenNode(x, y, node.Clear)
+	cell := brokenNode(x, y, node.Target)
 	if !hit.Broken {
 		cell = damagedNode(x, y, hit.Remaining)
 	}
@@ -219,12 +230,12 @@ func damagedNode(x, y, remaining int) mapstate.Cell {
 	}
 }
 
-func brokenNode(x, y int, clear mapstate.Clear) mapstate.Cell {
+func brokenNode(x, y int, target mapstate.Node) mapstate.Cell {
 	return mapstate.Cell{
 		X: x,
 		Y: y,
 		Layers: map[string]*string{
-			clear.Layer:              clear.Value,
+			target.Layer:             target.ClearedValue,
 			mapstate.LayerDurability: nil,
 		},
 	}

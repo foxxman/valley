@@ -178,7 +178,7 @@ func (c idleCells) ClaimFlora(context.Context, pgx.Tx, string, int, int) (mapsta
 	return mapstate.FloraClaim{}, nil
 }
 
-func (c idleCells) Hit(context.Context, pgx.Tx, string, int, int, int, int, mapstate.Clear) (mapstate.Hit, error) {
+func (c idleCells) Hit(context.Context, pgx.Tx, string, int, int, int, int, mapstate.Node) (mapstate.Hit, error) {
 	c.t.Fatal("hit")
 	return mapstate.Hit{}, nil
 }

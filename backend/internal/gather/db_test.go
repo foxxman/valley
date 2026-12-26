@@ -24,7 +24,7 @@ func TestGatherSameCellGrantsOnce(t *testing.T) {
 	world := newWorld(t)
 	first := world.player(t)
 	second := world.player(t)
-	const tileX, tileY = 5, 6
+	const tileX, tileY = 10, 8
 	world.stand(t, first, tileX, tileY)
 	world.stand(t, second, tileX, tileY)
 
@@ -97,11 +97,11 @@ func TestGatherSameCellGrantsOnce(t *testing.T) {
 func TestGatherBagFullRollsBackCell(t *testing.T) {
 	world := newWorld(t)
 	playerID := world.player(t)
-	world.stand(t, playerID, 2, 2)
+	world.stand(t, playerID, 2, 14)
 	world.fillBag(t, playerID)
 
 	ctx := context.Background()
-	_, err := world.svc.Gather(ctx, world.gameID, playerID, 2, 2, "flower-1")
+	_, err := world.svc.Gather(ctx, world.gameID, playerID, 2, 14, "flower-1")
 	if !errors.Is(err, ErrBagFull) {
 		t.Fatalf("fresh cell %v", err)
 	}
@@ -111,15 +111,15 @@ func TestGatherBagFullRollsBackCell(t *testing.T) {
 
 	if _, err := world.pool.Exec(ctx, `
 		INSERT INTO map_cells (game_id, x, y, layer, value)
-		VALUES ($1::uuid, 3, 2, 'flora', 'flower-3')
+		VALUES ($1::uuid, 3, 14, 'flora', 'flower-3')
 	`, world.gameID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = world.svc.Gather(ctx, world.gameID, playerID, 3, 2, "flower-0")
+	_, err = world.svc.Gather(ctx, world.gameID, playerID, 3, 14, "flower-0")
 	if !errors.Is(err, ErrBagFull) {
 		t.Fatalf("stored flower %v", err)
 	}
-	world.assertFlora(t, 3, 2, strPtr("flower-3"))
+	world.assertFlora(t, 3, 14, strPtr("flower-3"))
 }
 
 func TestGatherNotInReachWritesNothing(t *testing.T) {
@@ -333,4 +333,73 @@ func testLogin() string {
 
 func strPtr(value string) *string {
 	return &value
+}
+
+// Seed 1 v1 has an empty spawn pad, flower-0 at (10,8), a tree at (13,7)
+// and solid stone at (3,8). A bad request must not consume the real resource.
+func TestGatherRejectsWrongGeneratedResource(t *testing.T) {
+	world := newWorld(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		x, y int
+		kind string
+	}{
+		{8, 8, "tree"},
+		{8, 8, "stone"},
+		{8, 8, "flower-0"},
+		{10, 8, "flower-1"},
+		{13, 7, "stone"},
+		{3, 8, "tree"},
+	} {
+		id := world.player(t)
+		world.stand(t, id, tc.x, tc.y)
+		var err error
+		if mapstate.IsFlower(tc.kind) {
+			_, err = world.svc.Gather(ctx, world.gameID, id, tc.x, tc.y, tc.kind)
+		} else {
+			_, err = world.svc.Strike(ctx, world.gameID, id, tc.x, tc.y, tc.kind)
+		}
+		if !errors.Is(err, ErrAlreadyTaken) {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if world.cellCount(t) != 0 || world.slotCount(t, id) != 0 {
+			t.Fatalf("%+v: changed map or inventory", tc)
+		}
+	}
+}
+
+func TestStrikeChecksJournalBeforeDamage(t *testing.T) {
+	world := newWorld(t)
+	ctx := context.Background()
+	if _, err := world.pool.Exec(ctx, `
+		INSERT INTO map_cells (game_id, x, y, layer, value) VALUES
+		($1::uuid, 8, 8, 'tree', 'present'),
+		($1::uuid, 3, 8, 'terrain', 'stone-shards'),
+		($1::uuid, 13, 7, 'tree', NULL),
+		($1::uuid, 13, 7, 'durability', '1')
+	`, world.gameID); err != nil {
+		t.Fatal(err)
+	}
+	id := world.player(t)
+	world.stand(t, id, 8, 8)
+	if _, err := world.svc.Strike(ctx, world.gameID, id, 8, 8, "tree"); err != nil {
+		t.Fatal(err)
+	}
+	world.assertLayer(t, 8, 8, mapstate.LayerDurability, strPtr("9"))
+
+	for _, tc := range []struct {
+		x, y int
+		kind string
+	}{{3, 8, "stone"}, {13, 7, "tree"}} {
+		id := world.player(t)
+		world.stand(t, id, tc.x, tc.y)
+		_, err := world.svc.Strike(ctx, world.gameID, id, tc.x, tc.y, tc.kind)
+		if !errors.Is(err, ErrAlreadyTaken) || world.slotCount(t, id) != 0 {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+	}
+	world.assertLayer(t, 13, 7, mapstate.LayerDurability, strPtr("1"))
+	if present, _ := world.layerValue(t, 3, 8, mapstate.LayerDurability); present {
+		t.Fatal("stone shards received damage")
+	}
 }
