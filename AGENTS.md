@@ -44,7 +44,7 @@
 | Миграции `001`…`012` | `backend/internal/db/migrations/` |
 | Конфиг сервера | `backend/internal/config/config.go`, корневой `.env.example` |
 | Swagger | `GET /swagger/index.html`, спека в `backend/docs/` |
-| CI на PR и push в `dev` | `.github/workflows/ci.yml`: `go vet`, `go test -race` с Postgres, `npm run build`, `npm run test --if-present` |
+| CI на PR и push в `main` | `.github/workflows/ci.yml`: `go vet`, `go test -race` с Postgres, `npm run build`, `npm test` |
 
 Новая картинка: файл в `frontend/public/assets/{soil,water,stones,vegetation,items}/`, ключ в `assets.ts`, описание в `frontend/public/assets/README.md`. Иконка, которой нет на карте, ещё и в `inventory/icons.ts`. Исходные паки Kenney лежат вне репозитория, в `/Users/maxim/work/game_images/`.
 
