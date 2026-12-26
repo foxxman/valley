@@ -8,12 +8,16 @@
 
 Монорепозиторий: `frontend/` (Vite, React для входа и HUD, Phaser для мира) и `backend/` (Go, `net/http`, PostgreSQL). Миграции применяются при старте сервера.
 
-Карта собирается на клиенте из `worldSeed` игры. Сервер сид не пересчитывает. В Postgres лежит только журнал изменённых клеток `map_cells`. Координаты живых игроков — в памяти `backend/internal/presence`, в базу не пишутся.
+Игра задаётся парой `worldSeed` и `generatorVersion`. Клиент рисует мир, Go воспроизводит исходную клетку при добыче и проверяет журнал `map_cells` под блокировкой. Живые позиции хранятся в памяти, точки возврата — в `player_positions` по паре игрок + игра.
 
 ## Куда смотреть
 
 | Вопрос | Куда идти |
 | --- | --- |
+| Совместимость карт и серверный генератор | `backend/WORLD.md`, `backend/internal/worldgen/`, `frontend/src/game/world/version.ts`. Эталоны v1 общие для Go и TS |
+| Возврат игрока | `backend/POSITION.md`, `frontend/src/game/map/position.ts` |
+| Область журнала 11×11 чанков | `backend/internal/mapstate/window.go`, `frontend/src/game/map/window.ts` |
+| Пиксельные текстуры, камера, глубина и ходьба | `frontend/VISUAL.md`, `frontend/src/game/visual/` |
 | Пруд, камни, деревья, цветы, спавн | `frontend/src/game/world/generate-chunk/` (`pond.ts`, `stoneRidge.ts`, `decor.ts`, `spawn.ts`). Алгоритм уже расписан в `frontend/AGENTS.md` |
 | Угол берега, стык воды и суши | `frontend/src/game/world/terrainVisual.ts`. Берег в журнал не пишется |
 | Тип тайла и проходимость | `frontend/src/game/world/tiles.ts` |
@@ -35,7 +39,7 @@
 | Рецепты | `backend/internal/craft/recipes.go`. Хватит ли места после списания — `backend/internal/inventory/exchange.go` |
 | Журнал клеток | `backend/internal/mapstate/` |
 | Рюкзак и выдача предмета | `backend/internal/inventory/` |
-| Миграции `001`…`008` | `backend/internal/db/migrations/` |
+| Миграции `001`…`010` | `backend/internal/db/migrations/` |
 | Конфиг сервера | `backend/internal/config/config.go`, корневой `.env.example` |
 | Swagger | `GET /swagger/index.html`, спека в `backend/docs/` |
 
@@ -53,7 +57,7 @@
 - Крафт проверяет место после списания ингредиентов. Источник правды — `planExchange`. Клиент повторяет ту же проверку в `frontend/src/game/craft/fit.ts`.
 - Дистанция действия: клетка игрока или ортогональный сосед. Тайл 32 px.
 - Рюкзак: 20 ячеек, 5 в ряд, свой у пары игрок + игра.
-- Чанк 16×16. Вход в мир: `GET /api/games/{id}/map`, затем `GET /api/games/{id}/inventory`.
+- Чанк 16×16. Сначала клиент запрашивает `GET /api/games/{id}/position`, затем `GET /api/games/{id}/map?cx=…&cy=…`. Рюкзак и рецепты загружаются независимо.
 
 ## Чего в игре нет
 
