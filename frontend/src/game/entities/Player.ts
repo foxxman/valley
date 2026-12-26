@@ -3,7 +3,8 @@ import { gameEnv } from '../env';
 import { AssetKey } from '../assets';
 import { isPlayPaused } from '../ui/pause';
 import type { ChunkWorld } from '../world/chunkWorld';
-import { applySwimCrop, SWIM_SPEED_FACTOR, swimStateAt, type SwimState } from './swim';
+import { SWIM_SPEED_FACTOR, swimStateAt } from './swim';
+import { AvatarPose } from '../visual/avatar';
 
 type PlayerOptions = {
   scene: Phaser.Scene;
@@ -12,10 +13,6 @@ type PlayerOptions = {
   world: ChunkWorld;
   tileSize: number;
 };
-
-const BOUNCE_SPEED = 0.01;
-const SQUASH_MIN = 0.86;
-const SQUASH_MAX = 1;
 
 export class Player {
   readonly sprite: Phaser.GameObjects.Image;
@@ -32,8 +29,7 @@ export class Player {
   private readonly tileSize: number;
   private readonly speed: number;
   private readonly halfSize: number;
-  private readonly baseSize: number;
-  private bouncePhase = 0;
+  private readonly pose: AvatarPose;
   private facingAxis: { x: -1 | 0 | 1; y: -1 | 0 | 1 } = { x: 0, y: 1 };
 
   constructor({ scene, x, y, world, tileSize }: PlayerOptions) {
@@ -41,12 +37,9 @@ export class Player {
     this.tileSize = tileSize;
     this.speed = gameEnv.playerSpeed;
     this.halfSize = tileSize * 0.3;
-    this.baseSize = tileSize * 0.9;
-
-    this.sprite = scene.add
-      .image(x, y, AssetKey.Player)
-      .setDisplaySize(this.baseSize, this.baseSize)
-      .setDepth(10);
+    this.sprite = scene.add.image(x, y, AssetKey.Player);
+    this.pose = new AvatarPose(this.sprite, tileSize);
+    this.pose.update(swimStateAt(world, x, y, tileSize), this.facing);
 
     if (!scene.input.keyboard) {
       throw new Error('Keyboard input is required for player movement');
@@ -69,8 +62,11 @@ export class Player {
   update(deltaMs: number): void {
     this.trackFacing();
     const swim = swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize);
-    this.updateBounce(deltaMs, swim);
+    this.move(deltaMs, swim.inWater);
+    this.pose.update(swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize), this.facing);
+  }
 
+  private move(deltaMs: number, inWater: boolean): void {
     if (isPlayPaused(this.sprite.scene.registry)) {
       return;
     }
@@ -92,16 +88,11 @@ export class Player {
       vy += 1;
     }
 
-    // Зеркало по вертикали при движении вбок; последнее направление при простое.
-    if (vx !== 0) {
-      this.sprite.setFlipX(vx < 0);
-    }
-
     if (vx === 0 && vy === 0) {
       return;
     }
 
-    const moveSpeed = this.speed * (swim.inWater ? SWIM_SPEED_FACTOR : 1);
+    const moveSpeed = this.speed * (inWater ? SWIM_SPEED_FACTOR : 1);
     const length = Math.hypot(vx, vy);
     vx = (vx / length) * moveSpeed * delta;
     vy = (vy / length) * moveSpeed * delta;
@@ -116,26 +107,6 @@ export class Player {
     if (this.canOccupy(this.sprite.x, nextY)) {
       this.sprite.y = nextY;
     }
-  }
-
-  /**
-   * На суше — squash/stretch.
-   * В воде — без сжатия; при необходимости только обрезка низа.
-   */
-  private updateBounce(deltaMs: number, swim: SwimState): void {
-    if (swim.inWater) {
-      applySwimCrop(this.sprite, this.baseSize, swim.clipBottom);
-      return;
-    }
-
-    this.bouncePhase += deltaMs * BOUNCE_SPEED;
-    const wave = 0.5 + 0.5 * Math.sin(this.bouncePhase);
-    const scaleY = SQUASH_MIN + (SQUASH_MAX - SQUASH_MIN) * wave;
-    const scaleX = 2 - scaleY;
-
-    this.sprite.setCrop();
-    this.sprite.setDisplaySize(this.baseSize * scaleX, this.baseSize * scaleY);
-    this.sprite.setOrigin(0.5, 0.5);
   }
 
   private trackFacing(): void {

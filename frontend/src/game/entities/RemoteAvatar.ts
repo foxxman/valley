@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { AssetKey } from '../assets';
 import type { ChunkWorld } from '../world/chunkWorld';
-import { applySwimCrop, swimStateAt } from './swim';
+import { AvatarPose } from '../visual/avatar';
+import { swimStateAt } from './swim';
 
 const APPROACH_MS = 80;
 const SNAP_DISTANCE_TILES = 4;
@@ -22,7 +23,7 @@ export class RemoteAvatar {
   private readonly label: Phaser.GameObjects.Text;
   private readonly tileSize: number;
   private readonly world: ChunkWorld;
-  private readonly baseSize: number;
+  private readonly pose: AvatarPose;
   private targetX: number;
   private targetY: number;
 
@@ -31,14 +32,11 @@ export class RemoteAvatar {
     this.world = world;
     this.targetX = x;
     this.targetY = y;
-    this.baseSize = tileSize * 0.9;
-    this.sprite = scene.add
-      .image(x, y, AssetKey.Player)
-      .setDisplaySize(this.baseSize, this.baseSize)
-      .setDepth(10);
-    this.applySwimPose();
+    this.sprite = scene.add.image(x, y, AssetKey.Player);
+    this.pose = new AvatarPose(this.sprite, tileSize);
+    this.pose.update(swimStateAt(world, x, y, tileSize));
     this.label = scene.add
-      .text(x, y - this.baseSize * 0.65, login, {
+      .text(x, y - this.tileSize * 0.6, login, {
         fontFamily: 'monospace',
         fontSize: '11px',
         color: '#ffffff',
@@ -62,22 +60,11 @@ export class RemoteAvatar {
       const dx = this.targetX - this.sprite.x;
       const dy = this.targetY - this.sprite.y;
       const step = Math.min(1, deltaMs / APPROACH_MS);
-      if (dx < -0.5) {
-        this.sprite.setFlipX(true);
-      } else if (dx > 0.5) {
-        this.sprite.setFlipX(false);
-      }
       this.sprite.x += dx * step;
       this.sprite.y += dy * step;
     }
-    this.applySwimPose();
-    this.label.setPosition(this.sprite.x, this.sprite.y - this.baseSize * 0.65);
-  }
-
-  /** Та же обрезка низа, что у своей фигурки: в открытой воде видна только верхняя часть. */
-  private applySwimPose(): void {
-    const swim = swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize);
-    applySwimCrop(this.sprite, this.baseSize, swim.clipBottom);
+    this.pose.update(swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize));
+    this.label.setPosition(this.sprite.x, this.sprite.y - this.tileSize * 0.6);
   }
 
   destroy(): void {

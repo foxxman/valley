@@ -51,16 +51,10 @@ export function applySwimCrop(
   baseSize: number,
   clipBottom: boolean,
 ): void {
-  if (!clipBottom) {
+  sprite.setDisplaySize(baseSize, baseSize);
+  if (clipBottom) {
+    sprite.setCrop(0, 0, sprite.frame.width, Math.round(sprite.frame.height * SWIM_VISIBLE_RATIO));
+  } else {
     sprite.setCrop();
-    sprite.setDisplaySize(baseSize, baseSize);
-    sprite.setOrigin(0.5, 0.5);
-    return;
   }
-
-  const frame = sprite.frame;
-  const visibleH = baseSize * SWIM_VISIBLE_RATIO;
-  sprite.setCrop(0, 0, frame.width, frame.height * SWIM_VISIBLE_RATIO);
-  sprite.setDisplaySize(baseSize, visibleH);
-  sprite.setOrigin(0.5, 0.5 / SWIM_VISIBLE_RATIO);
 }

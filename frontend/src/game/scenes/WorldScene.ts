@@ -15,6 +15,7 @@ import { actionTarget, ActionKind, type ActionTarget } from '../world/gatherTarg
 import { resolveTerrainVisual } from '../world/terrainVisual';
 import { GLINT, grassKey, INNER_TIP, registerGround, rockKey, shardKey } from '../visual/ground';
 import { grassTone, variation, VARIANTS } from '../visual/variation';
+import { registerTrees, TreeLayer } from '../visual/trees';
 import { TileType } from '../world/tiles';
 
 type ChunkVisuals = Phaser.GameObjects.GameObject[];
@@ -47,6 +48,7 @@ export class WorldScene extends Phaser.Scene {
   private minimap: Minimap | null = null;
   private channel: GameChannel | null = null;
   private readonly remotes = new Map<string, RemoteAvatar>();
+  private readonly treeLayer = new TreeLayer();
   private readonly chunkVisuals = new Map<string, ChunkVisuals>();
   private latestRemotes: RemotePlayer[] = [];
   private selfColor: number | null = null;
@@ -83,6 +85,7 @@ export class WorldScene extends Phaser.Scene {
     const { tileSize, chunkSize } = gameEnv;
     this.tileSize = tileSize;
     registerGround(this);
+    registerTrees(this);
     this.world = new ChunkWorld(session.worldSeed, chunkSize);
     this.world.loadCells(session.cells);
 
@@ -172,6 +175,7 @@ export class WorldScene extends Phaser.Scene {
     const tileX = Math.floor(this.player.sprite.x / this.tileSize);
     const tileY = Math.floor(this.player.sprite.y / this.tileSize);
     this.ensureAndDrawAround(tileX, tileY, LOAD_RADIUS_CHUNKS);
+    this.treeLayer.reveal(this.player.sprite.x, this.player.sprite.y, this.tileSize);
     this.syncTarget();
     this.cullFarChunks(tileX, tileY, DRAW_KEEP_RADIUS_CHUNKS);
     this.minimap?.update(this.world, tileX, tileY, this.selfColor, this.remoteMarkers());
@@ -446,7 +450,7 @@ export class WorldScene extends Phaser.Scene {
         }
 
         if (chunk.trees[ly * size + lx]) {
-          drawStamp(AssetKey.TreeSmall, lx, ly, 0);
+          visuals.push(...this.treeLayer.place(this, tx, ty, this.tileSize, hash));
         } else {
           const floraKind = chunk.flora[ly * size + lx];
           if (floraKind) {
