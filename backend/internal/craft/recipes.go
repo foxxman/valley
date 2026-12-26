@@ -22,6 +22,15 @@ func woodRecipe(slug string, wood, count int) Recipe {
 		Ingredients: []Ingredient{{Slug: "wood", Quantity: wood}}}
 }
 
+func tool(slug string, stone bool) Recipe {
+	r := Recipe{Slug: slug, ResultSlug: slug, ResultQuantity: 1, Ingredients: []Ingredient{{Slug: "wood", Quantity: 3}}}
+	if stone {
+		r.RequiredStation = Workbench
+		r.Ingredients = []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "stone", Quantity: 3}}
+	}
+	return r
+}
+
 func Recipes() []Recipe {
 	return []Recipe{
 		{
@@ -38,6 +47,8 @@ func Recipes() []Recipe {
 			ResultQuantity: 1,
 			Ingredients:    []Ingredient{{Slug: "wood", Quantity: 4}},
 		},
+		tool("wood-axe", false), tool("wood-pickaxe", false),
+		tool("stone-axe", true), tool("stone-pickaxe", true),
 		woodRecipe("wood-wall", 2, 1),
 		woodRecipe("wood-floor", 1, 2),
 		woodRecipe("wood-door", 3, 1),

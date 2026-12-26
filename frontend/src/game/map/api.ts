@@ -38,6 +38,7 @@ export type Struck = {
   broken: boolean;
   cell: MapCell;
   cells?: MapCell[];
+  mainHand?: string;
   bagVersion?: number;
   capacity?: number;
   slots?: Inventory['slots'];
@@ -93,7 +94,7 @@ export function gatherFlower(
 }
 
 export function toggleDoor(gameId: string, body: { x: number; y: number; kind: string }) {
-  return send<{ cell: MapCell; cells?: never; bagVersion?: never; capacity?: never; slots?: never }>(`/api/games/${encodeURIComponent(gameId)}/actions/door`, {
+  return send<{ cell: MapCell; cells?: never; mainHand?: never; bagVersion?: never; capacity?: never; slots?: never }>(`/api/games/${encodeURIComponent(gameId)}/actions/door`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"game/backend/internal/damage"
+	"game/backend/internal/equipment"
 	"game/backend/internal/game"
 	"game/backend/internal/inventory"
 	"game/backend/internal/mapstate"
@@ -53,6 +55,8 @@ type Result struct {
 
 // StrikeResult is one blow. Inventory is set only when Broken is true.
 type StrikeResult struct {
+	MainHand  string
+	DX, DY    int
 	Broken    bool
 	Inventory inventory.Inventory
 	Cell      mapstate.Cell
@@ -80,16 +84,17 @@ func (s *Service) Snapshot(ctx context.Context, gameID string, window mapstate.W
 
 // actionCell checks the player's distance and resolves the base cell before
 // opening a transaction. The journal itself must be checked under lock.
-func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y int) (worldgen.Cell, error) {
+func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y int) (worldgen.Cell, int, int, error) {
 	g, err := s.games.Find(ctx, gameID)
 	if err != nil {
-		return worldgen.Cell{}, err
+		return worldgen.Cell{}, 0, 0, err
 	}
 	pixelX, pixelY, ok := s.presence.Position(gameID, playerID)
 	if !ok || !inReach(pixelX, pixelY, x, y) {
-		return worldgen.Cell{}, ErrNotInReach
+		return worldgen.Cell{}, 0, 0, ErrNotInReach
 	}
-	return worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
+	cell, err := worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
+	return cell, x - tileOf(pixelX), y - tileOf(pixelY), err
 }
 
 // Gather claims the flora cell and grants one item in a single transaction.
@@ -99,7 +104,7 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	if !mapstate.IsFlower(kind) {
 		return Result{}, ErrInvalidKind
 	}
-	base, err := s.actionCell(ctx, gameID, playerID, x, y)
+	base, _, _, err := s.actionCell(ctx, gameID, playerID, x, y)
 	if err != nil {
 		return Result{}, err
 	}
@@ -162,7 +167,7 @@ func clearedFlora(x, y int) mapstate.Cell {
 	}
 }
 
-// Strike spends one bare-hand blow on a destructible node.
+// Strike applies one blow with the equipped item on a destructible node.
 // The cell lock inside Hit is taken before the bag lock inside Grant.
 // A full bag rolls the blow back and leaves the recorded durability in place.
 func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int, kind string) (StrikeResult, error) {
@@ -170,7 +175,7 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	if !ok {
 		return StrikeResult{}, ErrInvalidKind
 	}
-	base, err := s.actionCell(ctx, gameID, playerID, x, y)
+	base, dx, dy, err := s.actionCell(ctx, gameID, playerID, x, y)
 	if err != nil {
 		return StrikeResult{}, err
 	}
@@ -181,8 +186,9 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	result, err := s.strikeOnce(ctx, gameID, playerID, x, y, node)
 	if errors.Is(err, mapstate.ErrRoofLockRequired) {
 		node.Target.RegionLocked = true
-		return s.strikeOnce(ctx, gameID, playerID, x, y, node)
+		result, err = s.strikeOnce(ctx, gameID, playerID, x, y, node)
 	}
+	result.DX, result.DY = dx, dy
 	return result, err
 }
 
@@ -193,6 +199,14 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	if err := inventory.LockHand(ctx, tx, gameID, playerID); err != nil {
+		return StrikeResult{}, err
+	}
+	hand, err := inventory.Hand(ctx, tx, gameID, playerID)
+	if err != nil {
+		return StrikeResult{}, err
+	}
+	power := damage.Strike(equipment.Find(hand).Bonus, node.Effective...)
 	if node.Target.RegionLocked {
 		if err := mapstate.LockBuilding(ctx, tx, gameID, x, y); err != nil {
 			return StrikeResult{}, err
@@ -205,7 +219,7 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 	if !clear {
 		return StrikeResult{}, ErrBlocked
 	}
-	hit, err := s.cells.Hit(ctx, tx, gameID, x, y, node.Max, handDamage, node.Target)
+	hit, err := s.cells.Hit(ctx, tx, gameID, x, y, node.Max, power, node.Target)
 	if err != nil {
 		return StrikeResult{}, err
 	}
@@ -252,7 +266,7 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 		return StrikeResult{}, err
 	}
 
-	result := StrikeResult{Broken: hit.Broken, Cell: cell, Cells: extra}
+	result := StrikeResult{MainHand: hand, Broken: hit.Broken, Cell: cell, Cells: extra}
 	if hit.Broken {
 		result.Inventory = bag
 	}

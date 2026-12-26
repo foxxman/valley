@@ -1,0 +1,19 @@
+package equipment
+
+import "game/backend/internal/damage"
+
+const MainHand = "main_hand"
+
+type Definition struct {
+	Slot  string
+	Bonus damage.Bonuses
+}
+
+var definitions = map[string]Definition{
+	"wood-axe":      {MainHand, damage.Bonuses{damage.Chopping: 1}},
+	"stone-axe":     {MainHand, damage.Bonuses{damage.Chopping: 3}},
+	"wood-pickaxe":  {MainHand, damage.Bonuses{damage.Mining: 1}},
+	"stone-pickaxe": {MainHand, damage.Bonuses{damage.Mining: 3}},
+}
+
+func Find(slug string) Definition { return definitions[slug] }

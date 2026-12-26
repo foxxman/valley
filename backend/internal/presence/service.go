@@ -27,6 +27,7 @@ type Games interface {
 }
 
 type occupant struct {
+	hand   handState
 	client *realtime.Client
 	x      float64
 	y      float64
@@ -36,6 +37,10 @@ type occupant struct {
 // Service tracks who is inside a game and forwards their positions.
 // Active occupants and durable resume points are separate.
 type Service struct {
+	// Serialize equipment notifications with reading and publishing join snapshots.
+	// Position updates never wait for a database read.
+	handSync   sync.RWMutex
+	loadHand   func(context.Context, string, string) (handState, error)
 	hub        *realtime.Hub
 	games      Games
 	mu         sync.Mutex
@@ -92,7 +97,15 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 	if err != nil {
 		return s.fail(client, err)
 	}
-
+	s.handSync.RLock()
+	defer s.handSync.RUnlock()
+	var hand handState
+	if s.loadHand != nil {
+		hand, err = s.loadHand(ctx, gameID, client.PlayerID())
+		if err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
@@ -104,7 +117,11 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 		s.mu.Unlock()
 		return s.fail(client, ErrInvalidMessage)
 	}
+	if old := s.occupants[env.Room][client.PlayerID()]; old != nil && old.hand.HandVersion > hand.HandVersion {
+		hand = old.hand
+	}
 	others, color, fresh := s.admit(client, env.Room, point)
+	s.occupants[env.Room][client.PlayerID()].hand = hand
 	s.record(gameID, client.PlayerID(), point)
 	s.mu.Unlock()
 
@@ -117,11 +134,12 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 		kind = "joined"
 	}
 	s.publish(env.Room, kind, playerBody{
-		PlayerID: client.PlayerID(),
-		Login:    client.Login(),
-		X:        point.x,
-		Y:        point.y,
-		Color:    color,
+		handState: hand,
+		PlayerID:  client.PlayerID(),
+		Login:     client.Login(),
+		X:         point.x,
+		Y:         point.y,
+		Color:     color,
 	}, client)
 	return nil
 }
@@ -135,7 +153,6 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 	if err != nil {
 		return s.fail(client, err)
 	}
-
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
@@ -156,11 +173,12 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 	current.y = point.y
 	s.record(gameID, client.PlayerID(), point)
 	body := playerBody{
-		PlayerID: client.PlayerID(),
-		Login:    client.Login(),
-		X:        point.x,
-		Y:        point.y,
-		Color:    current.color,
+		handState: current.hand,
+		PlayerID:  client.PlayerID(),
+		Login:     client.Login(),
+		X:         point.x,
+		Y:         point.y,
+		Color:     current.color,
 	}
 	s.mu.Unlock()
 
@@ -228,11 +246,12 @@ func (s *Service) admit(client *realtime.Client, room string, point point) ([]pl
 			continue
 		}
 		others = append(others, playerBody{
-			PlayerID: id,
-			Login:    item.client.Login(),
-			X:        item.x,
-			Y:        item.y,
-			Color:    item.color,
+			handState: item.hand,
+			PlayerID:  id,
+			Login:     item.client.Login(),
+			X:         item.x,
+			Y:         item.y,
+			Color:     item.color,
 		})
 	}
 	return others, color, fresh
@@ -278,6 +297,7 @@ func (s *Service) send(client *realtime.Client, typ, room string, payload any) {
 }
 
 type playerBody struct {
+	handState
 	PlayerID string  `json:"playerId"`
 	Login    string  `json:"login"`
 	X        float64 `json:"x"`
@@ -336,4 +356,28 @@ func (s *Service) Occupied(gameID string, x, y int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.occupiedLocked(Room(gameID), tile{x, y})
+}
+
+type handState struct {
+	MainHand    string `json:"mainHand"`
+	HandVersion int64  `json:"handVersion"`
+}
+
+func (s *Service) Equipment(gameID, playerID, slug string, version int64) {
+	s.handSync.Lock()
+	defer s.handSync.Unlock()
+	room := Room(gameID)
+	s.mu.Lock()
+	current := s.occupants[room][playerID]
+	if current == nil || current.hand.HandVersion >= version {
+		s.mu.Unlock()
+		return
+	}
+	hand := handState{slug, version}
+	current.hand = hand
+	s.mu.Unlock()
+	s.publish(room, "equipment", struct {
+		PlayerID string `json:"playerId"`
+		handState
+	}{playerID, hand}, nil)
 }

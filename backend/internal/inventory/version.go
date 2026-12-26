@@ -14,8 +14,7 @@ func (r *Repository) List(ctx context.Context, gameID, playerID string) (Invento
 		return Inventory{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	var version int64
-	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT revision FROM inventory_versions WHERE game_id=$1 AND player_id=$2),0)`, gameID, playerID).Scan(&version)
+	version, err := bagVersion(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Inventory{}, err
 	}
@@ -23,7 +22,11 @@ func (r *Repository) List(ctx context.Context, gameID, playerID string) (Invento
 	if err != nil {
 		return Inventory{}, err
 	}
-	return Inventory{Capacity: Capacity, Slots: slots, BagVersion: version}, tx.Commit(ctx)
+	hand, err := Hand(ctx, tx, gameID, playerID)
+	if err != nil {
+		return Inventory{}, err
+	}
+	return Inventory{MainHand: hand, Capacity: Capacity, Slots: slots, BagVersion: version}, tx.Commit(ctx)
 }
 
 // Changed completes one bag mutation while its advisory lock is still held.
@@ -43,5 +46,15 @@ func versionedBag(ctx context.Context, tx pgx.Tx, gameID, playerID string, slots
 	if err != nil {
 		return Inventory{}, err
 	}
-	return Inventory{Capacity: Capacity, Slots: slots, BagVersion: version}, nil
+	hand, err := Hand(ctx, tx, gameID, playerID)
+	if err != nil {
+		return Inventory{}, err
+	}
+	return Inventory{MainHand: hand, Capacity: Capacity, Slots: slots, BagVersion: version}, nil
+}
+
+func bagVersion(ctx context.Context, tx pgx.Tx, gameID, playerID string) (int64, error) {
+	var version int64
+	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT revision FROM inventory_versions WHERE game_id=$1 AND player_id=$2),0)`, gameID, playerID).Scan(&version)
+	return version, err
 }

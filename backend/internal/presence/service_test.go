@@ -228,3 +228,23 @@ func TestPlacementPositionAck(t *testing.T) {
 		t.Fatal(ack, x, y, ok)
 	}
 }
+
+func TestEquipmentSnapshotAndChange(t *testing.T) {
+	svc, fox, owl := newRoom(t)
+	subscribe(t, svc, fox, 10, 20)
+	take(t, fox)
+	svc.Equipment(sampleGameID, fox.PlayerID(), "stone-axe", 3)
+	take(t, fox)
+	subscribe(t, svc, owl, 30, 40)
+	snapshot := decodeSnapshot(t, take(t, owl))
+	if snapshot.Players[0].MainHand != "stone-axe" {
+		t.Fatal(snapshot)
+	}
+	svc.Equipment(sampleGameID, fox.PlayerID(), "wood-axe", 2)
+	svc.Equipment(sampleGameID, fox.PlayerID(), "", 4)
+	env := take(t, owl)
+	player := decodePlayer(t, env)
+	if env.Type != "equipment" || player.MainHand != "" || player.HandVersion != 4 {
+		t.Fatal(env)
+	}
+}

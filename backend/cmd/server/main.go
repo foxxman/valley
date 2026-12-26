@@ -88,6 +88,7 @@ func run() error {
 	})
 	httpapi.RegisterGames(mux, games, authService)
 	httpapi.RegisterInventory(mux, bags, authService)
+	httpapi.RegisterEquipment(mux, bagRepo, games, authService, world)
 	httpapi.RegisterMap(mux, gathering, authService, hub)
 	httpapi.RegisterStorage(mux, gathering, authService, hub)
 	httpapi.RegisterCraft(mux, crafting, authService)

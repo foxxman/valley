@@ -1,6 +1,8 @@
 import type { MapCell } from '../map/types';
 
 export type RemotePlayer = {
+  mainHand?: string;
+  handVersion?: number;
   playerId: string;
   login: string;
   x: number;
@@ -29,6 +31,7 @@ type ChannelOptions = {
   selfId: string;
   x: number;
   y: number;
+  onStrike?: (id: string, hand: string, facing: { x: number; y: number }) => void;
   onCorrection?: (x: number, y: number) => void;
   onPresence: (view: PresenceView) => void;
   onSubscribed: () => void;
@@ -55,7 +58,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onCorrection, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const remotes = new Map<string, RemotePlayer>();
@@ -84,7 +87,10 @@ export function openGameChannel({ gameId, selfId, x, y, onCorrection, onPresence
     if (color === undefined) {
       return;
     }
+    const gear = (player.handVersion ?? -1) >= (previous?.handVersion ?? 0) ? player : previous;
     remotes.set(player.playerId, {
+      mainHand: gear?.mainHand,
+      handVersion: gear?.handVersion,
       playerId: player.playerId,
       login: player.login || previous?.login || '',
       x: player.x,
@@ -108,6 +114,12 @@ export function openGameChannel({ gameId, selfId, x, y, onCorrection, onPresence
       for (const player of payload.players ?? []) {
         remember(player);
       }
+      emit();
+    },
+    equipment(payload) {
+      const player = payload.playerId && remotes.get(payload.playerId);
+      if (!player) return;
+      remember({ ...player, mainHand: payload.mainHand, handVersion: payload.handVersion });
       emit();
     },
     joined(payload) {
@@ -193,6 +205,11 @@ export function openGameChannel({ gameId, selfId, x, y, onCorrection, onPresence
           // A damaged batch can be the last event in this room.
           onMapInvalid?.();
           return;
+        }
+        const { strike } = message.payload as { strike?: { playerId: string; mainHand: string; dx: number; dy: number } };
+        if (strike && strike.playerId !== selfId && typeof strike.mainHand === 'string' &&
+            Number.isInteger(strike.dx) && Number.isInteger(strike.dy) && Math.abs(strike.dx) + Math.abs(strike.dy) <= 1) {
+          onStrike?.(strike.playerId, strike.mainHand, { x: strike.dx, y: strike.dy });
         }
         onMap(cell, cells.length ? cells : undefined);
         return;

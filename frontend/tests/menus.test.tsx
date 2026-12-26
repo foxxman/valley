@@ -554,3 +554,41 @@ test('stale roof rejection refreshes the map and bag without applying or retryin
   assert.deepEqual([requests,refreshes,commits],[1,1,0]);
   assert.match(document.querySelector('.placement-hud')!.textContent!,/Комната изменилась/);
 });
+
+test('main hand swaps with the selected slot and can be stowed', async t => {
+  const { render, key, click } = mount(t);
+  const changes: number[][] = [];
+  const view = { status: 'ready' as const, inventory: {
+    capacity: 20, bagVersion: 12, mainHand: 'stone-axe', slots: [slot('wood-pickaxe')],
+  } };
+  await render(<InventoryModal view={view} onPlace={noop} onClose={noop}
+    onEquip={async (i, v) => { changes.push([i, v]); }} />);
+  assert.match(document.querySelector('.equipped')!.textContent!, /Каменный топор/);
+  await key('KeyE');
+  await key('KeyE', {repeat: true});
+  await click('#stow');
+  assert.deepEqual(changes, [[0, 12], [-1, 12]]);
+});
+
+test('remote hand survives movement and older changes, strike captures hand and facing', t => {
+  const { install } = mount(t);
+  let socket;
+  install('WebSocket', class { constructor(){ socket = this; } close(){} });
+  let hand;
+  const strikes = [];
+  const channel = openGameChannel({gameId:'g', selfId:'me', x:1, y:1,
+    onPresence: view => { hand = view.players[0]?.mainHand; },
+    onChest:noop, onSubscribed:noop, onMap:noop, onStrike:(...args) => strikes.push(args)});
+  const send = (type, payload) => socket.onmessage({data:JSON.stringify({type,room:'game:g',payload})});
+  const playerId = 'fox';
+  send('snapshot', { players: [{playerId, x:1, y:1, color:10, mainHand:'wood-axe', handVersion:1}] });
+  assert.equal(hand, 'wood-axe');
+  send('equipment', {playerId, mainHand:'stone-axe', handVersion:3});
+  send('moved', {playerId, x:2, y:1});
+  send('equipment', {playerId, mainHand:'', handVersion:2});
+  assert.equal(hand, 'stone-axe');
+  for (const id of ['me', playerId]) send('map', {revision:4, x:1, y:2, layers:{durability:'6'},
+    strike:{playerId:id, mainHand:'stone-axe', dx:0, dy:-1}});
+  assert.deepEqual(strikes, [['fox','stone-axe',{x:0,y:-1}]]);
+  channel.close();
+});

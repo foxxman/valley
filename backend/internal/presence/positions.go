@@ -33,6 +33,16 @@ type positionStore interface {
 // to flush the last movements, even for sockets still open during shutdown.
 func NewPersistent(hub *realtime.Hub, games Games, pool *pgxpool.Pool) (*Service, func()) {
 	s := New(hub, games)
+	s.loadHand = func(ctx context.Context, gameID, playerID string) (handState, error) {
+		var state handState
+		err := pool.QueryRow(ctx, `SELECT coalesce(i.slug,''),v.revision FROM inventory_versions v
+ LEFT JOIN player_equipment e ON e.game_id=v.game_id AND e.player_id=v.player_id AND e.slot='main_hand'
+ LEFT JOIN items i ON i.id=e.item_id WHERE v.game_id=$1 AND v.player_id=$2`, gameID, playerID).Scan(&state.MainHand, &state.HandVersion)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		return state, err
+	}
 	stop := s.startWriter(postgresPositions{pool}, 5*time.Second)
 	return s, stop
 }

@@ -68,6 +68,14 @@ definitions:
       cell:
         $ref: '#/definitions/mapCell'
     type: object
+  equipmentRequest:
+    properties:
+      bagVersion:
+        type: integer
+      index:
+        example: -1
+        type: integer
+    type: object
   errorResponse:
     properties:
       error:
@@ -141,6 +149,8 @@ definitions:
         items:
           $ref: '#/definitions/mapCell'
         type: array
+      mainHand:
+        type: string
       slots:
         items:
           $ref: '#/definitions/inventorySlot'
@@ -162,6 +172,8 @@ definitions:
       capacity:
         example: 20
         type: integer
+      mainHand:
+        type: string
       slots:
         items:
           $ref: '#/definitions/inventorySlot'
@@ -370,6 +382,8 @@ definitions:
         items:
           $ref: '#/definitions/mapCell'
         type: array
+      mainHand:
+        type: string
       slots:
         items:
           $ref: '#/definitions/inventorySlot'
@@ -1110,6 +1124,54 @@ paths:
       security:
       - AccessCookie: []
       summary: Содержимое соседнего сундука
+      tags:
+      - inventory
+  /api/games/{id}/equipment/main-hand:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID игры
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Ячейка и версия рюкзака
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/equipmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/inventory'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errorResponse'
+      security:
+      - AccessCookie: []
+      summary: Взять инструмент из ячейки 0–19 или убрать из руки (-1)
       tags:
       - inventory
   /api/games/{id}/inventory:

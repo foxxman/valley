@@ -1,3 +1,4 @@
+import { heldItem } from '../visual/heldItems';
 import { ASSET_URLS, AssetKey, buildingUrl } from '../assets';
 
 /** Known item icons. A missing key leaves the cell labeled with the item name. */
@@ -18,5 +19,5 @@ const itemIcons: Record<string, string> = {
 };
 
 export function itemIconUrl(iconKey: string): string | undefined {
-  return itemIcons[iconKey];
+  return heldItem(iconKey)?.icon ?? itemIcons[iconKey];
 }

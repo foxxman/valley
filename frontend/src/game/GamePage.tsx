@@ -7,6 +7,7 @@ import { GameSettings } from '../games/GameSettings';
 import { useGameSelection } from '../games/selection';
 import type { Game } from '../games/types';
 import { useInventory } from './inventory/useInventory';
+import { equip } from './inventory/api';
 import { InventoryModal } from './inventory/InventoryModal';
 import { inventoryOpenKey } from './inventory/open';
 import { StorageModal } from './storage/StorageModal';
@@ -223,6 +224,10 @@ export function GamePage() {
     };
   }, [game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn, mapRevision, replaceInventory, refreshInventory]);
 
+  useEffect(() => {
+    gameRef.current?.registry.set('mainHand', inventory.status === 'ready' ? inventory.inventory.mainHand ?? '' : '');
+  }, [inventory, game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn, mapRevision]);
+
   if (loading || (game && !mapCells && !mapError)) {
     return (
       <main className="screen">
@@ -268,7 +273,15 @@ export function GamePage() {
           gameRef.current?.registry.set(storageOpen, false);
           setStorage(null);
         }} />}
-      {inventoryOpen && <InventoryModal view={inventory} onClose={() => closeInventoryRef.current()}
+      {inventoryOpen && <InventoryModal view={inventory}
+        onEquip={async (index, version) => {
+          const result = await equip(game.id, index, version);
+          if (result.ok) replaceInventory(result.data);
+          else {
+            void refreshInventory();
+            return result.message;
+          }
+        }} onClose={() => closeInventoryRef.current()}
         onPlace={slot => {
           const runtime = gameRef.current;
           if (!runtime?.registry.get(placementBridge)) return;
