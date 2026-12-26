@@ -1,3 +1,4 @@
+import { visibleChunks } from '../visual/viewport';
 import Phaser from 'phaser';
 import { ASSET_URLS, AssetKey } from '../assets';
 import { playSessionKey, type PlaySession } from '../config';
@@ -21,10 +22,6 @@ import { TileType } from '../world/tiles';
 
 type ChunkVisuals = Phaser.GameObjects.GameObject[];
 
-/** How many chunks around the player to keep generated and drawn. */
-const LOAD_RADIUS_CHUNKS = 1;
-/** Keep baked chunk textures within this Chebyshev radius. */
-const DRAW_KEEP_RADIUS_CHUNKS = 2;
 /**
  * Extra ring past the minimap and the draw window.
  * Shore autotile reads one tile outside a chunk; without this ring those
@@ -100,7 +97,7 @@ export class WorldScene extends Phaser.Scene {
     this.lastSentX = spawnX;
     this.lastSentY = spawnY;
 
-    this.ensureAndDrawAround(Math.floor(spawnX / tileSize), Math.floor(spawnY / tileSize), LOAD_RADIUS_CHUNKS);
+    this.drawViewport(spawnX, spawnY);
 
     this.player = new Player({
       scene: this,
@@ -185,13 +182,13 @@ export class WorldScene extends Phaser.Scene {
     this.journal?.update(this.player.sprite, time);
     const tileX = Math.floor(this.player.sprite.x / this.tileSize);
     const tileY = Math.floor(this.player.sprite.y / this.tileSize);
-    this.ensureAndDrawAround(tileX, tileY, LOAD_RADIUS_CHUNKS);
+    const keep = this.drawViewport(this.player.sprite.x, this.player.sprite.y);
     this.treeLayer.reveal(this.player.sprite.x, this.player.sprite.y, this.tileSize);
     this.syncTarget();
-    this.cullFarChunks(tileX, tileY, DRAW_KEEP_RADIUS_CHUNKS);
+    this.cullFarChunks(tileX, tileY, keep);
     this.minimap?.update(this.world, tileX, tileY, this.selfColor, this.remoteMarkers());
     const dataKeep = Math.max(
-      DRAW_KEEP_RADIUS_CHUNKS,
+      keep,
       minimapChunkRadius(this.world.chunkSize),
     );
     this.world.releaseFarChunks(tileX, tileY, dataKeep + DATA_KEEP_PADDING_CHUNKS);
@@ -288,9 +285,10 @@ export class WorldScene extends Phaser.Scene {
     for (const cell of world.damagedCells()) {
       const ratio = Math.min(1, cell.remaining / cell.max);
       const x = cell.x * this.tileSize + 4;
-      const y = cell.y * this.tileSize - 6;
-      graphics.fillStyle(0x1b1b1b, 0.85);
-      graphics.fillRect(x, y, barWidth, 4);
+      const tree = world.hasTreeAt(cell.x, cell.y);
+      const y = cell.y * this.tileSize - (tree ? 56 : 8);
+      graphics.fillStyle(0x172119, 1);
+      graphics.fillRect(x - 2, y - 2, barWidth + 4, 8);
       graphics.fillStyle(fillColor(ratio), 1);
       graphics.fillRect(x, y, Math.max(1, Math.round(barWidth * ratio)), 4);
     }
@@ -385,15 +383,15 @@ export class WorldScene extends Phaser.Scene {
     }));
   }
 
-  private ensureAndDrawAround(tileX: number, tileY: number, radiusChunks: number): void {
-    if (!this.world) {
-      return;
+  private drawViewport(x: number, y: number): number {
+    if (!this.world) return 0;
+    const { width, height } = this.cameras.main;
+    const chunkPx = this.world.chunkSize * this.tileSize;
+    const bounds = visibleChunks(x, y, width, height, chunkPx, this.tileSize);
+    for (let cy = bounds.top; cy <= bounds.bottom; cy++) {
+      for (let cx = bounds.left; cx <= bounds.right; cx++) this.drawChunkIfNeeded(cx, cy);
     }
-
-    const touched = this.world.ensureChunksAround(tileX, tileY, radiusChunks);
-    for (const { cx, cy } of touched) {
-      this.drawChunkIfNeeded(cx, cy);
-    }
+    return Math.ceil((Math.max(width, height) / 2 + 2 * this.tileSize) / chunkPx);
   }
 
   private drawChunkIfNeeded(cx: number, cy: number): void {
