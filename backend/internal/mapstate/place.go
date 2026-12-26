@@ -13,10 +13,8 @@ func lockCell(ctx context.Context, tx pgx.Tx, gameID string, x, y int) error {
 }
 
 func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind string, base worldgen.Cell) (bool, error) {
-	if IsSupport(kind) {
-		if err := LockBuilding(ctx, tx, gameID); err != nil {
-			return false, err
-		}
+	if err := lockPlacement(ctx, tx, gameID, x, y); err != nil {
+		return false, err
 	}
 	if clear, err := Exposed(ctx, tx, gameID, x, y); err != nil || !clear {
 		return false, err
@@ -95,6 +93,9 @@ func PlacementLayer(kind string) string {
 // ChangeDoor compares the observed state under the same cell lock as placement.
 // Two players opening a door concurrently cannot accidentally close it.
 func ChangeDoor(ctx context.Context, tx pgx.Tx, gameID string, x, y int, before, after string) (bool, error) {
+	if err := lockPlacement(ctx, tx, gameID, x, y); err != nil {
+		return false, err
+	}
 	if clear, err := Exposed(ctx, tx, gameID, x, y); err != nil || !clear {
 		return false, err
 	}

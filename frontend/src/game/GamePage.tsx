@@ -1,19 +1,20 @@
 import type Phaser from 'phaser';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../auth/session';
 import { findGame } from '../games/api';
 import { GameSettings } from '../games/GameSettings';
 import { useGameSelection } from '../games/selection';
 import type { Game } from '../games/types';
-import { loadInventory } from './inventory/api';
-import { InventoryModal, type InventoryView } from './inventory/InventoryModal';
+import { useInventory } from './inventory/useInventory';
+import { InventoryModal } from './inventory/InventoryModal';
 import { inventoryOpenKey } from './inventory/open';
 import { StorageModal } from './storage/StorageModal';
-import { storageOpen, objectBuried } from './storage/rules';
+import { storageOpen } from './storage/rules';
+import { watchInteractions } from './storage/interaction';
 import { Placement } from './placement/Placement';
 import { placementKey, placementBridge } from './placement/rules';
-import type { Inventory, InventorySlot } from './inventory/types';
+import type { InventorySlot } from './inventory/types';
 import { loadRecipes } from './craft/api';
 import { CraftModal, type RecipeView } from './craft/CraftModal';
 import { craftOpenKey } from './craft/open';
@@ -27,7 +28,7 @@ import { mountGame } from './mountGame';
 type JournalState =
   | { gameId: string; status: 'loading' }
   | { gameId: string; status: 'error'; message: string }
-  | { gameId: string; status: 'ready'; position: Position; cells: MapCell[] };
+  | { gameId: string; status: 'ready'; position: Position; revision?: number; cells: MapCell[] };
 
 export function GamePage() {
   const { gameId = '' } = useParams();
@@ -50,7 +51,7 @@ export function GamePage() {
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [station, setStation] = useState<Position>();
   const [craftOpen, setCraftOpen] = useState(false);
-  const [inventory, setInventory] = useState<InventoryView>({ status: 'loading' });
+  const { inventory, replaceInventory, refreshInventory } = useInventory(game?.id, player?.id);
   const [recipes, setRecipes] = useState<RecipeView>({ status: 'loading' });
   const [journal, setJournal] = useState<JournalState>({ gameId: '', status: 'loading' });
 
@@ -93,26 +94,16 @@ export function GamePage() {
     gameRef.current?.registry.set(craftOpenKey, false);
     setCraftOpen(false);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const runtime = gameRef.current;
     if (!runtime || (!storage && !craftOpen)) return;
-    const buried = ({x, y}: Position) => {
-      if (station?.x === x && station.y === y) closeCraftRef.current();
-      if (storage?.nearby.some(c => c.x === x && c.y === y)) {
+    return watchInteractions(runtime.events, craftOpen ? station : undefined, storage?.nearby ?? [],
+      () => closeCraftRef.current(),
+      () => {
         runtime.registry.set(storageOpen, false);
         setStorage(null);
-      }
-    };
-    runtime.events.on(objectBuried, buried);
-    return () => { runtime.events.off(objectBuried, buried); };
+      });
   }, [storage, station, craftOpen]);
-
-  const replaceInventory = useCallback((next: Inventory) => {
-    setInventory({
-      status: 'ready',
-      inventory: { capacity: next.capacity, slots: next.slots ?? [] },
-    });
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,30 +131,6 @@ export function GamePage() {
       cancelled = true;
     };
   }, [gameId, player?.id, select]);
-
-  useEffect(() => {
-    if (!game || !player) {
-      return;
-    }
-    let cancelled = false;
-    setInventory({ status: 'loading' });
-    loadInventory(game.id).then((result) => {
-      if (cancelled) {
-        return;
-      }
-      if (!result.ok) {
-        setInventory({ status: 'error', message: result.message });
-        return;
-      }
-      setInventory({
-        status: 'ready',
-        inventory: { ...result.data, slots: result.data.slots ?? [] },
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [game?.id, player?.id]);
 
   useEffect(() => {
     if (!game || !player) {
@@ -206,7 +173,7 @@ export function GamePage() {
         setJournal({ gameId, status: 'error', message: result.message });
         return;
       }
-      setJournal({ gameId, status: 'ready', position: position.data, cells: result.data.cells ?? [] });
+      setJournal({ gameId, status: 'ready', position: position.data, revision: result.data.revision, cells: result.data.cells ?? [] });
     });
     return () => {
       cancelled = true;
@@ -217,6 +184,7 @@ export function GamePage() {
     journal.gameId === game?.id ? journal : { gameId: game?.id ?? '', status: 'loading' };
   const mapCells = journalForGame.status === 'ready' ? journalForGame.cells : null;
   const spawn = journalForGame.status === 'ready' ? journalForGame.position : null;
+  const mapRevision = journalForGame.status === 'ready' ? journalForGame.revision : undefined;
   const mapError = journalForGame.status === 'error' ? journalForGame.message : '';
 
   useEffect(() => {
@@ -237,6 +205,8 @@ export function GamePage() {
       login: player.login,
       spawn,
       cells: mapCells,
+      mapRevision,
+      onRefreshInventory: refreshInventory,
       onOpenChest: (target, nearby) => setStorage({target, nearby}),
       onToggleInventory: () => toggleInventoryRef.current(),
       onCloseInventory: () => closeInventoryRef.current(),
@@ -251,7 +221,7 @@ export function GamePage() {
       gameRef.current = null;
       world.destroy(true);
     };
-  }, [game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn]);
+  }, [game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn, mapRevision, replaceInventory, refreshInventory]);
 
   if (loading || (game && !mapCells && !mapError)) {
     return (
@@ -293,6 +263,7 @@ export function GamePage() {
       </div>
       {storage && gameRef.current && <StorageModal game={gameRef.current} gameId={game.id}
         target={storage.target} nearby={storage.nearby} onBag={replaceInventory}
+        inventory={inventory.status === 'ready' ? inventory.inventory : undefined} onRefreshInventory={refreshInventory}
         close={() => {
           gameRef.current?.registry.set(storageOpen, false);
           setStorage(null);
@@ -320,6 +291,7 @@ export function GamePage() {
           inventory={inventory}
           onClose={() => closeCraftRef.current()}
           onInventory={replaceInventory}
+          onRefreshInventory={refreshInventory}
         />
       ) : null}
     </div>

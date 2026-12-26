@@ -118,10 +118,12 @@ test('roof layer reuses sprites, releases them after collapse and follows journa
   assert.equal(images, 6);
   assert.equal(minY, -44);
   assert.equal(layer.hiddenAt(0,0), true);
+  assert.equal(layer.confirmationAt(0,0),undefined);
   layer.update(-47,16);
   assert.equal(images, 6);
   layer.update(16,16);
   assert.equal(layer.hiddenAt(0,0), false);
+  assert.equal(layer.confirmationAt(0,0),'0,0');
   assert.equal(images, 0);
   layer.update(-48,16);
   assert.equal(images, 6);

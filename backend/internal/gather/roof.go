@@ -11,6 +11,7 @@ import (
 )
 
 var (
+	ErrRoofChanged     = mapstate.ErrRoofChanged
 	ErrRoofOpen        = mapstate.ErrRoofOpen
 	ErrRoofLarge       = mapstate.ErrRoofLarge
 	ErrRoofDoor        = mapstate.ErrRoofDoor
@@ -19,13 +20,19 @@ var (
 	ErrRoofMaterials   = errors.New("not enough roof tiles")
 )
 
-func (s *Service) placeRoof(ctx context.Context, gameID, playerID string, x, y, slot int) (Result, error) {
+func (s *Service) placeRoof(ctx context.Context, gameID, playerID string, x, y, slot int, confirmed string) (Result, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Result{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	cells, err := mapstate.CoverRoom(ctx, tx, gameID, x, y)
+	if err := mapstate.LockBuilding(ctx, tx, gameID, x, y); err != nil {
+		return Result{}, err
+	}
+	if err := s.checkPlacementPath(ctx, tx, gameID, playerID, x, y); err != nil {
+		return Result{}, err
+	}
+	cells, err := mapstate.CoverRoom(ctx, tx, gameID, x, y, confirmed)
 	if err != nil {
 		return Result{}, err
 	}
@@ -39,12 +46,15 @@ func (s *Service) placeRoof(ctx context.Context, gameID, playerID string, x, y, 
 	return s.finishRoof(ctx, tx, gameID, playerID, cells)
 }
 
-func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y int) (Result, error) {
+func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y int, confirmed string) (Result, error) {
 	if _, err := s.games.Find(ctx, gameID); err != nil {
 		return Result{}, err
 	}
-	px, py, ok := s.presence.Position(gameID, playerID)
-	if !ok || tileOf(px) != x || tileOf(py) != y {
+	inside := func() bool {
+		px, py, ok := s.presence.Position(gameID, playerID)
+		return ok && tileOf(px) == x && tileOf(py) == y
+	}
+	if !inside() {
 		return Result{}, ErrNotInReach
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -52,7 +62,13 @@ func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y 
 		return Result{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	cells, err := mapstate.RemoveRoof(ctx, tx, gameID, x, y)
+	if err := mapstate.LockBuilding(ctx, tx, gameID, x, y); err != nil {
+		return Result{}, err
+	}
+	if !inside() {
+		return Result{}, ErrNotInReach
+	}
+	cells, err := mapstate.RemoveRoof(ctx, tx, gameID, x, y, confirmed)
 	if err != nil {
 		return Result{}, err
 	}
@@ -70,15 +86,15 @@ func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y 
 }
 
 func (s *Service) finishRoof(ctx context.Context, tx pgx.Tx, gameID, playerID string, cells []mapstate.Cell) (Result, error) {
-	slots, err := s.bags.ListTx(ctx, tx, gameID, playerID)
+	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := mapstate.Commit(ctx, tx, gameID, &cells[0]); err != nil {
 		return Result{}, err
 	}
 	return Result{
-		Inventory: inventory.Inventory{Capacity: inventory.Capacity, Slots: slots},
+		Inventory: bag,
 		Cell:      cells[0], Cells: cells[1:],
 	}, nil
 }

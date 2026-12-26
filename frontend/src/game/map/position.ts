@@ -23,3 +23,11 @@ export function freeCenter(position: Position, size: number, walkable: (x: numbe
   }
   return null;
 }
+
+// If a closing door covers our centre, return to the side we entered from.
+// If it only clips our hitbox, stay on the current tile.
+export function overlapCenter(position: Position, previous: Position | undefined, size: number,
+  walkable: (x: number, y: number) => boolean) {
+  const here = walkable(Math.floor(position.x / size), Math.floor(position.y / size));
+  return freeCenter(here ? position : previous ?? position, size, walkable);
+}

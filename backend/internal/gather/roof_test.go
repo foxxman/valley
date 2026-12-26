@@ -3,10 +3,22 @@ package gather
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"game/backend/internal/mapstate"
 )
+
+func rectangularRoof(minX, maxX, minY, maxY int) string {
+	var offsets []string
+	for x := minX; x <= maxX; x++ {
+		for y := minY; y <= maxY; y++ {
+			offsets = append(offsets, fmt.Sprintf("%d,%d", x, y))
+		}
+	}
+	return strings.Join(offsets, ";")
+}
 
 func TestRoofLifecycle(t *testing.T) {
 	ctx := context.Background()
@@ -31,7 +43,9 @@ func TestRoofLifecycle(t *testing.T) {
 	}
 	give(0, "wood-post", 1)
 	give(1, "roof-tile", 48)
-	place := func() (Result, error) { return w.svc.Place(ctx, w.gameID, player, 8, 8, 1, "roof-tile") }
+	place := func() (Result, error) {
+		return w.svc.PlaceConfirmed(ctx, w.gameID, player, 8, 8, 1, "roof-tile", rectangularRoof(-2, 4, -3, 3))
+	}
 	if _, err := place(); !errors.Is(err, ErrRoofUnsupported) {
 		t.Fatal(err)
 	}
@@ -153,8 +167,10 @@ func TestRemoveRoofAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	remove := func(id string) (Result, error) { return w.svc.RemoveRoof(ctx, w.gameID, id, 8, 8) }
-	if _, err := w.svc.RemoveRoof(ctx, w.gameID, a, 9, 8); !errors.Is(err, ErrNotInReach) {
+	remove := func(id string) (Result, error) {
+		return w.svc.RemoveRoof(ctx, w.gameID, id, 8, 8, rectangularRoof(0, 9, 0, 9))
+	}
+	if _, err := w.svc.RemoveRoof(ctx, w.gameID, a, 9, 8, "0,0"); !errors.Is(err, ErrNotInReach) {
 		t.Fatal(err)
 	}
 	if _, err := remove(full); !errors.Is(err, ErrBagFull) {

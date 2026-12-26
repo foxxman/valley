@@ -2,7 +2,8 @@ import { moveIndex } from '../placement/rules';
 import type { Position } from '../map/position';
 import type { Inventory, InventorySlot } from '../inventory/types';
 
-export const objectBuried = 'objectBuried';
+export const interactionMapChanged = 'interactionMapChanged';
+
 export const storageOpen = 'storageOpen';
 export const storageChanged = 'storageChanged';
 export const chestID = ({x, y}: Position) => `${x},${y}`;

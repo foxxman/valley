@@ -24,7 +24,7 @@ type txBeginner interface {
 
 type Bags interface {
 	Exchange(ctx context.Context, tx pgx.Tx, gameID, playerID string, costs []inventory.Cost, resultSlug string, resultQty int) error
-	ListTx(ctx context.Context, tx pgx.Tx, gameID, playerID string) ([]inventory.Slot, error)
+	Changed(ctx context.Context, tx pgx.Tx, gameID, playerID string) (inventory.Inventory, error)
 	FindBySlugs(ctx context.Context, slugs []string) ([]inventory.Item, error)
 }
 
@@ -136,17 +136,14 @@ func (s *Service) Craft(ctx context.Context, gameID, playerID, recipeSlug string
 		return inventory.Inventory{}, err
 	}
 
-	slots, err := s.bags.ListTx(ctx, tx, gameID, playerID)
+	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return inventory.Inventory{}, err
-	}
-	if slots == nil {
-		slots = []inventory.Slot{}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return inventory.Inventory{}, err
 	}
-	return inventory.Inventory{Capacity: inventory.Capacity, Slots: slots}, nil
+	return bag, nil
 }
 
 func catalogSlugs() []string {

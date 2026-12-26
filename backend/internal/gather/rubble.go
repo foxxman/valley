@@ -42,15 +42,15 @@ func (s *Service) LootRubble(ctx context.Context, gameID, playerID string, x, y 
 	if err != nil {
 		return Result{}, err
 	}
-	slots, err := s.bags.ListTx(ctx, tx, gameID, playerID)
+	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := mapstate.Commit(ctx, tx, gameID, &cell); err != nil {
 		return Result{}, err
 	}
 	return Result{
 		Cell:      cell,
-		Inventory: inventory.Inventory{Capacity: inventory.Capacity, Slots: slots},
+		Inventory: bag,
 	}, nil
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { itemIconUrl } from '../inventory/icons';
 import type { InventoryView } from '../inventory/InventoryModal';
-import { loadInventory } from '../inventory/api';
 import type { Inventory } from '../inventory/types';
 import { Tooltip } from '../ui/Tooltip';
 import type { Position } from '../map/position';
@@ -24,9 +23,10 @@ type CraftModalProps = {
   inventory: InventoryView;
   onClose: () => void;
   onInventory: (inventory: Inventory) => void;
+  onRefreshInventory: () => void;
 };
 
-export function CraftModal({ gameId, station, recipes, inventory, onClose, onInventory }: CraftModalProps) {
+export function CraftModal({ gameId, station, recipes, inventory, onClose, onInventory, onRefreshInventory }: CraftModalProps) {
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [serverError, setServerError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -80,15 +80,12 @@ export function CraftModal({ gameId, station, recipes, inventory, onClose, onInv
     setBusy(false);
     if (!result.ok) {
       setServerError(result.message);
-      if (result.code === 'bag_full' || result.code === 'missing_ingredients') {
-        const fresh = await loadInventory(gameId);
-        if (fresh.ok) {
-          onInventory(fresh.data);
-        }
+      if (result.code === 'bag_full' || result.code === 'missing_ingredients' || result.code === 'unknown') {
+        onRefreshInventory();
       }
       return;
     }
-    onInventory({ capacity: result.data.capacity, slots: result.data.slots ?? [] });
+    onInventory(result.data);
   }
 
   return (

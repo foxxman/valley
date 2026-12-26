@@ -35,7 +35,7 @@ func LockChests(ctx context.Context, tx pgx.Tx, gameID string, chests ...*Chest)
 		if a == nil || b == nil {
 			return a != nil
 		}
-		return a.X < b.X || a.X == b.X && a.Y < b.Y
+		return mapstate.CellLockLess(a.X, a.Y, b.X, b.Y)
 	})
 	for _, c := range chests {
 		if c == nil {
@@ -125,8 +125,12 @@ func Move(ctx context.Context, tx pgx.Tx, gameID, playerID string, move Transfer
 	var bag Inventory
 	save := func(c *Chest, before, after []Slot) error {
 		if c == nil {
-			bag = Inventory{Capacity: Capacity, Slots: after}
-			return applyExchange(ctx, tx, gameID, playerID, before, after)
+			if err := applyExchange(ctx, tx, gameID, playerID, before, after); err != nil {
+				return err
+			}
+			var err error
+			bag, err = versionedBag(ctx, tx, gameID, playerID, after)
+			return err
 		}
 		return saveChest(ctx, tx, gameID, *c, before, after)
 	}

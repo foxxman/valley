@@ -1,12 +1,14 @@
 export type MapLayers = Record<string, string | null>;
 
 export type MapCell = {
+  revision?: number; // Primary cell of a committed batch only.
   x: number;
   y: number;
   layers: MapLayers;
 };
 
 export type MapJournal = {
+  revision: number;
   cells: MapCell[];
 };
 
@@ -15,6 +17,7 @@ export type MapErrorCode =
   | 'unauthorized'
   | 'placement_blocked'
   | 'chest_not_empty'
+  | 'roof_changed'
   | 'roof_open'
   | 'roof_large'
   | 'roof_door'

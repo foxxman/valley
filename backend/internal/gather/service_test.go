@@ -168,8 +168,8 @@ type idleCells struct {
 	claims int
 }
 
-func (c idleCells) List(context.Context, string, mapstate.Window) ([]mapstate.Cell, error) {
-	return []mapstate.Cell{}, nil
+func (c idleCells) Snapshot(context.Context, string, mapstate.Window) (mapstate.Snapshot, error) {
+	return mapstate.Snapshot{}, nil
 }
 
 func (c idleCells) ClaimFlora(context.Context, pgx.Tx, string, int, int) (mapstate.FloraClaim, error) {
@@ -192,9 +192,11 @@ func (b idleBags) Grant(context.Context, pgx.Tx, string, string, string, int) er
 	return nil
 }
 
-func (b idleBags) ListTx(context.Context, pgx.Tx, string, string) ([]inventory.Slot, error) {
-	b.t.Fatal("list")
-	return nil, nil
+func (b idleBags) Changed(context.Context, pgx.Tx, string, string) (inventory.Inventory, error) {
+	b.t.Fatal("changed")
+	return inventory.Inventory{}, nil
 }
 
-func (fakePresence) Occupied(string, int, int) bool { return false }
+func (fakePresence) CommitPassability(_ string, _, _ int, _ bool, commit func() error) (bool, error) {
+	return true, commit()
+}

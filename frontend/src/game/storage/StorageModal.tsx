@@ -12,16 +12,20 @@ type Props = {
   target: Position;
   nearby: Position[];
   onBag: (bag: Inventory) => void;
+  onRefreshInventory: () => void;
+  inventory?: Inventory;
   close: () => void;
 };
 
 const message = (error: unknown) => error instanceof Error && error.name === 'Error'
   ? error.message : 'Не удалось связаться с сервером';
 
-export function StorageModal({ game, gameId, target, nearby, onBag, close }: Props) {
+export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInventory, inventory, close }: Props) {
   const right = chestID(target);
   const [left, setLeft] = useState('bag');
-  const [views, setViews] = useState<Inventory[]>([]);
+  const [containers, setViews] = useState<Inventory[]>([]);
+  const views = left === 'bag' && inventory && containers[0] && inventory.bagVersion > containers[0].bagVersion
+    ? [inventory, containers[1]] : containers;
   const [panel, setPanel] = useState(0);
   const [index, setIndex] = useState(0);
   const [notice, setNotice] = useState('');
@@ -88,8 +92,10 @@ export function StorageModal({ game, gameId, target, nearby, onBag, close }: Pro
     const keys = [left, right];
     try {
       const result = await transfer(gameId, keys[panel], keys[other], slot, count);
-      if (alive.current && result.bag) onBag(result.bag);
+      // An incoming collapse can unmount this dialog after commit.
+      if (result.bag) onBag(result.bag);
     } catch (error) {
+      if (keys.includes('bag')) onRefreshInventory();
       if (alive.current) setNotice(message(error));
     } finally {
       if (alive.current) await refresh();

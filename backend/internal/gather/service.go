@@ -26,14 +26,14 @@ type txBeginner interface {
 }
 
 type Cells interface {
-	List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error)
+	Snapshot(ctx context.Context, gameID string, window mapstate.Window) (mapstate.Snapshot, error)
 	ClaimFlora(ctx context.Context, tx pgx.Tx, gameID string, x, y int) (mapstate.FloraClaim, error)
 	Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, maxDurability, damage int, target mapstate.Node) (mapstate.Hit, error)
 }
 
 type Bags interface {
 	Grant(ctx context.Context, tx pgx.Tx, gameID, playerID, slug string, quantity int) error
-	ListTx(ctx context.Context, tx pgx.Tx, gameID, playerID string) ([]inventory.Slot, error)
+	Changed(ctx context.Context, tx pgx.Tx, gameID, playerID string) (inventory.Inventory, error)
 }
 
 type Games interface {
@@ -41,7 +41,7 @@ type Games interface {
 }
 
 type Presence interface {
-	Occupied(gameID string, x, y int) bool
+	CommitPassability(gameID string, x, y int, blocking bool, commit func() error) (bool, error)
 	Position(gameID, playerID string) (x, y float64, ok bool)
 }
 
@@ -71,18 +71,11 @@ func NewService(pool txBeginner, cells Cells, bags Bags, games Games, presence P
 	return &Service{pool: pool, cells: cells, bags: bags, games: games, presence: presence}
 }
 
-func (s *Service) List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error) {
+func (s *Service) Snapshot(ctx context.Context, gameID string, window mapstate.Window) (mapstate.Snapshot, error) {
 	if _, err := s.games.Find(ctx, gameID); err != nil {
-		return nil, err
+		return mapstate.Snapshot{}, err
 	}
-	cells, err := s.cells.List(ctx, gameID, window)
-	if err != nil {
-		return nil, err
-	}
-	if cells == nil {
-		cells = []mapstate.Cell{}
-	}
-	return cells, nil
+	return s.cells.Snapshot(ctx, gameID, window)
 }
 
 // actionCell checks the player's distance and resolves the base cell before
@@ -147,19 +140,17 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 		return Result{}, err
 	}
 
-	slots, err := s.bags.ListTx(ctx, tx, gameID, playerID)
+	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err
 	}
-	if slots == nil {
-		slots = []inventory.Slot{}
-	}
-	if err := tx.Commit(ctx); err != nil {
+	cell := clearedFlora(x, y)
+	if err := mapstate.Commit(ctx, tx, gameID, &cell); err != nil {
 		return Result{}, err
 	}
 	return Result{
-		Inventory: inventory.Inventory{Capacity: inventory.Capacity, Slots: slots},
-		Cell:      clearedFlora(x, y),
+		Inventory: bag,
+		Cell:      cell,
 	}, nil
 }
 
@@ -184,15 +175,26 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 		return StrikeResult{}, err
 	}
 	node.Target.Generated = (kind == "tree" && base.Tree) || (kind == "stone" && base.Terrain == "stone")
+	// Routine damage uses the same local shared lock as gathering. Retry
+	// only a potentially destructive strike, re-reading the cell under all
+	// affected chunks' exclusive locks before writing anything.
+	result, err := s.strikeOnce(ctx, gameID, playerID, x, y, node)
+	if errors.Is(err, mapstate.ErrRoofLockRequired) {
+		node.Target.RegionLocked = true
+		return s.strikeOnce(ctx, gameID, playerID, x, y, node)
+	}
+	return result, err
+}
+
+func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y int, node node) (StrikeResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StrikeResult{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	structural := mapstate.IsSupport(kind)
-	if structural {
-		if err := mapstate.LockBuilding(ctx, tx, gameID); err != nil {
+	if node.Target.RegionLocked {
+		if err := mapstate.LockBuilding(ctx, tx, gameID, x, y); err != nil {
 			return StrikeResult{}, err
 		}
 	}
@@ -213,14 +215,14 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 
 	var extra []mapstate.Cell
 
-	if hit.Broken && structural {
-		extra, err = mapstate.Collapse(ctx, tx, gameID, x, y, kind)
+	if hit.Broken && node.Target.RegionLocked {
+		extra, err = mapstate.Collapse(ctx, tx, gameID, x, y, node.Target.PresentValue)
 		if err != nil {
 			return StrikeResult{}, err
 		}
 	}
 
-	var slots []inventory.Slot
+	var bag inventory.Inventory
 	if hit.Broken {
 		for _, piece := range node.Loot {
 			if err := s.bags.Grant(ctx, tx, gameID, playerID, piece.Slug, piece.Quantity); err != nil {
@@ -230,18 +232,11 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 				return StrikeResult{}, err
 			}
 		}
-		slots, err = s.bags.ListTx(ctx, tx, gameID, playerID)
+		bag, err = s.bags.Changed(ctx, tx, gameID, playerID)
 		if err != nil {
 			return StrikeResult{}, err
 		}
-		if slots == nil {
-			slots = []inventory.Slot{}
-		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return StrikeResult{}, err
-	}
-
 	cell := brokenNode(x, y, node.Target)
 	if len(extra) > 0 && extra[0].X == x && extra[0].Y == y {
 		// A post may occupy the first roof cell. Publish its changes together.
@@ -253,9 +248,13 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	if !hit.Broken {
 		cell = damagedNode(x, y, hit.Remaining, node.Target)
 	}
+	if err := s.commitChange(ctx, tx, gameID, &cell); err != nil {
+		return StrikeResult{}, err
+	}
+
 	result := StrikeResult{Broken: hit.Broken, Cell: cell, Cells: extra}
 	if hit.Broken {
-		result.Inventory = inventory.Inventory{Capacity: inventory.Capacity, Slots: slots}
+		result.Inventory = bag
 	}
 	return result, nil
 }

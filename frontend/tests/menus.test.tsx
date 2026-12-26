@@ -6,9 +6,13 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CraftModal } from '../src/game/craft/CraftModal';
 import { InventoryModal } from '../src/game/inventory/InventoryModal';
+import { roofConfirmation } from '../src/game/roof/plan';
 import { Placement } from '../src/game/placement/Placement';
 import { StorageModal } from '../src/game/storage/StorageModal';
-import { storageChanged } from '../src/game/storage/rules';
+import { interactionMapChanged, storageChanged } from '../src/game/storage/rules';
+import { watchInteractions } from '../src/game/storage/interaction';
+import { useInventory } from '../src/game/inventory/useInventory';
+import { ChunkWorld } from '../src/game/world/chunkWorld';
 import { openGameChannel } from '../src/game/net/channel';
 
 const slot = (slug: string, index = 0, quantity = 1) => ({
@@ -346,7 +350,7 @@ test('roof preview disables unsupported areas and spends across stacks when supp
   assert.equal(posts.length,0);
   await render(dialog(27));
   await key('KeyE');
-  assert.deepEqual(posts,[{x:2,y:2,slot:2,kind:'roof-tile'}]);
+  assert.deepEqual(posts,[{x:2,y:2,slot:2,kind:'roof-tile',roofPlan:roofConfirmation({x:2,y:2},cells)}]);
 });
 
 test('room broadcast applies the collapse and its rubble as one batch to a second player', t => {
@@ -354,19 +358,23 @@ test('room broadcast applies the collapse and its rubble as one batch to a secon
   let socket;
   install('WebSocket', class { constructor(){socket=this;} close(){} });
   const updates = [];
-  const channel = openGameChannel({gameId:'g', selfId:'observer', x:1, y:1, onPresence:noop,
+  let refreshes = 0;
+  const channel = openGameChannel({onMapInvalid:()=>refreshes++, gameId:'g', selfId:'observer', x:1, y:1, onPresence:noop,
     onChest:noop, onSubscribed:noop, onMap:(cell,extra)=>updates.push([cell,...(extra ?? [])])});
-  const cell = {x:1,y:0,layers:{feature:null}};
+  const cell = {revision:18,x:1,y:0,layers:{feature:null}};
   const cells = [{x:1,y:1,layers:{roof:null,rubble:'1'}},{x:2,y:1,layers:{roof:null,rubble:'1'}}];
   const send = (room:string,payload:unknown)=>socket.onmessage({data:JSON.stringify({type:'map',room,payload})});
   send('game:another',{...cell,cells});
   send('game:g',{...cell,cells:[cells[0],null]});
+  send('game:g',{...cell,layers:{roof:123}});
+  send('game:g',{...cell,revision:undefined});
+  assert.equal(refreshes,3);
   send('game:g',{...cell,cells});
   assert.deepEqual(updates,[[cell,...cells]]);
   channel.close();
 });
 
-for (const change of ['area','support','covered','disconnected','moved','stable']) {
+for (const change of ['area','shape','support','covered','disconnected','moved','stable']) {
   test('roof confirmation waits for position and rechecks the room: ' + change, async t => {
     const {render,install,key} = mount(t);
     let finish!: (ok:boolean) => void;
@@ -382,7 +390,7 @@ for (const change of ['area','support','covered','disconnected','moved','stable'
         left:0,top:0,size:32,
       }),
       plan:()=>({
-        cells:changed && change==='area'?cells.slice(1):cells,
+        cells:changed && change==='area'?cells.slice(1):changed && change==='shape'?[...cells.slice(1), {x:5,y:2}]:cells,
         unsupported:[],error:changed && change==='support'?'roof_unsupported':null,
       }),
       apply:()=>{applied++;},
@@ -390,7 +398,7 @@ for (const change of ['area','support','covered','disconnected','moved','stable'
     const game = {events:new EventEmitter(),scale:new EventEmitter(),registry:{get:()=>bridge}};
     install('fetch',async (_,init)=>{
       requests++;
-      assert.deepEqual(JSON.parse(init.body),{x:2,y:2,slot:3,kind:'roof-tile'});
+      assert.deepEqual(JSON.parse(init.body),{x:2,y:2,slot:3,kind:'roof-tile',roofPlan:roofConfirmation({x:2,y:2},cells)});
       return Response.json({capacity:20,slots:[],cell:{x:2,y:2,layers:{roof:'roof-tile'}}});
     });
     await render(<Placement game={game} gameId="g" slot={slot('roof-tile',3,25)} close={()=>{closed++;}}/>);
@@ -405,3 +413,144 @@ for (const change of ['area','support','covered','disconnected','moved','stable'
     assert.deepEqual([requests,applied,closed],[expected,expected,expected]);
   });
 }
+
+test('bag updates survive a chest closing mid-transfer and supersede delayed reads', async t => {
+  const { render, key, install } = mount(t);
+  const current = { ...bag, bagVersion: 3 };
+  const committed = { ...bag, bagVersion: 4, slots: [] };
+  let finish!: (response: Response) => void;
+  let session!: ReturnType<typeof useInventory>;
+  install('fetch', async (url, init) => {
+    if (init.method === 'POST') return new Promise<Response>(resolve => { finish = resolve; });
+    return Response.json(url.endsWith('/inventory') ? current : { capacity: 20, slots: [] });
+  });
+  const target = { x: 1, y: 0 };
+  const game = { events: new EventEmitter() };
+  function Game({ open, id }: { open: boolean; id: string }) {
+    session = useInventory(id, 'player');
+    return open ? <StorageModal game={game} gameId={id} target={target} nearby={[target]}
+      onBag={session.replaceInventory} onRefreshInventory={session.refreshInventory} close={noop}/> : null;
+  }
+  await render(<Game open id="g"/>);
+  await key('KeyE');
+  await render(<Game open={false} id="g"/>);
+  await act(async () => finish(Response.json({ bag: committed })));
+  assert.deepEqual(session.inventory, { status: 'ready', inventory: committed });
+  await act(async () => session.refreshInventory());
+  assert.deepEqual(session.inventory, { status: 'ready', inventory: committed });
+  const staleCallback = session.replaceInventory;
+  await render(<Game open={false} id="other"/>);
+  await act(async () => staleCallback({ ...committed, bagVersion: 99 }));
+  assert.deepEqual(session.inventory, { status: 'ready', inventory: current });
+});
+
+test('lost transfer response refreshes the bag even after burial closed the menu', async t => {
+  const { render, key, install } = mount(t);
+  let reject!: (error: Error) => void;
+  install('fetch', async (url, init) => {
+    if (init.method === 'POST') return new Promise<Response>((_, fail) => { reject = fail; });
+    return Response.json(url.endsWith('/inventory') ? bag : { capacity: 20, slots: [] });
+  });
+  let refreshes = 0;
+  const target = { x: 1, y: 0 };
+  await render(<StorageModal game={{ events: new EventEmitter() }} gameId="g" target={target}
+    nearby={[target]} onBag={noop} onRefreshInventory={() => refreshes++} close={noop}/>);
+  await key('KeyE');
+  await render(null);
+  await act(async () => reject(new Error('connection lost')));
+  assert.equal(refreshes, 1);
+});
+
+test('map replacement closes buried or removed stations and chests without closing an unrelated menu', () => {
+  const events = new EventEmitter();
+  const world = new ChunkWorld(1);
+  const station = { x: -1, y: 0 };
+  const chest = { x: 1, y: 0 };
+  let craftClosed = 0, storageClosed = 0;
+  const dispose = watchInteractions(events, station, [chest], () => craftClosed++, () => storageClosed++);
+  const refresh = (bench, storage) => {
+    world.replaceWindow({ cx: 0, cy: 0 }, [{ ...station, layers: bench }, { ...chest, layers: storage }]);
+    events.emit(interactionMapChanged, world);
+  };
+  refresh({ feature:'workbench' }, { feature:'chest' });
+  assert.deepEqual([craftClosed,storageClosed], [0,0]);
+  refresh({ feature:'workbench', rubble:'1' }, { feature:'chest' });
+  assert.deepEqual([craftClosed,storageClosed], [1,0]);
+  refresh({ feature:'workbench' }, { feature:null });
+  assert.deepEqual([craftClosed,storageClosed], [1,1]);
+  world.applyCell({ ...station, layers: { feature:null } });
+  world.applyCell({ ...chest, layers: { feature:'chest', rubble:'1' } });
+  events.emit(interactionMapChanged, world);
+  assert.deepEqual([craftClosed,storageClosed], [2,2]);
+  dispose();
+  assert.equal(events.listenerCount(interactionMapChanged), 0);
+});
+
+test('position correction restores the safe side and cancels a rejected interaction', async t => {
+  const {install} = mount(t);
+  let socket;
+  const corrected = [];
+  install('WebSocket', class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send() {}
+    close() {}
+  });
+  const channel = openGameChannel({
+    gameId:'g',selfId:'p',x:16,y:16,onPresence:noop,onMap:noop,onSubscribed:noop,onChest:noop,
+    onCorrection:(x,y) => corrected.push([x,y]),
+  });
+  const sync = channel.syncPosition(48,16);
+  const correct = (room:string, x:unknown) => socket.onmessage({data:JSON.stringify({
+    type:'positionCorrection',room,payload:{x,y:16,ack:1},
+  })});
+  correct('game:other',16);
+  correct('game:g',null);
+  correct('game:g',16);
+  assert.equal(await sync,false);
+  assert.deepEqual(corrected,[[16,16]]);
+  channel.close();
+});
+
+test('roof UI never computes or exposes a plan through a blocked cell', async t => {
+  const {render, install, key} = mount(t);
+  const cells = Array.from({length:25}, (_, i) => ({x:i%5, y:Math.floor(i/5), free:i===12}));
+  const bridge = {
+    syncPosition:async()=>true, apply:noop, read:()=>({cells,left:0,top:0,size:32}),
+    plan:(x:number,y:number)=>{
+      assert.deepEqual([x,y],[2,2]);
+      return {cells:[cells[12]],unsupported:[],error:null};
+    },
+  };
+  const game = {events:new EventEmitter(),scale:new EventEmitter(),registry:{get:()=>bridge}};
+  let requests = 0;
+  install('fetch', async () => {requests++;return Response.json({});});
+  await render(<Placement game={game} gameId="g" slot={slot('roof-tile')} close={noop}/>);
+  assert.ok(document.querySelector('.roof-preview'));
+  await key('ArrowRight');
+  assert.equal(document.querySelector('.roof-preview'),null);
+  assert.doesNotMatch(document.querySelector('.placement-hud')!.textContent!,/нужно/);
+  await key('KeyE');
+  assert.equal(requests,0);
+});
+
+test('stale roof rejection refreshes the map and bag without applying or retrying', async t => {
+  const {render, install, key} = mount(t);
+  const cells = Array.from({length:25}, (_, i) => ({x:i%5, y:Math.floor(i/5), free:true}));
+  let refreshes = 0, requests = 0, commits = 0;
+  const bridge = {
+    syncPosition:async()=>true, apply:()=>{commits++;}, refresh:()=>{refreshes++;},
+    read:()=>({cells,left:0,top:0,size:32}),
+    plan:()=>({cells:[cells[12]],unsupported:[],error:null}),
+  };
+  const game = {events:new EventEmitter(),scale:new EventEmitter(),registry:{get:()=>bridge}};
+  install('fetch', async () => {
+    requests++;
+    return Response.json({error:{code:'roof_changed'}},{status:409});
+  });
+  await render(<Placement game={game} gameId="g" slot={slot('roof-tile')} close={noop}/>);
+  await key('KeyE');
+  assert.deepEqual([requests,refreshes,commits],[1,1,0]);
+  assert.match(document.querySelector('.placement-hud')!.textContent!,/Комната изменилась/);
+});

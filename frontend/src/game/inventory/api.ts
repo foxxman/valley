@@ -17,9 +17,14 @@ export function loadInventory(gameId: string): Promise<InventoryResult<Inventory
 }
 
 async function send(url: string): Promise<InventoryResult<Inventory>> {
-  const response = await fetch(url, { credentials: 'include' });
+  let response: Response;
+  try {
+    response = await fetch(url, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  } catch {
+    return { ok: false, status: 0, code: 'unknown', message: inventoryErrorMessage.unknown };
+  }
   const payload = (await response.json().catch(() => null)) as Inventory | ErrorPayload | null;
-  if (!response.ok) {
+  if (!response.ok || !payload || isErrorPayload(payload) || !Array.isArray(payload.slots)) {
     const rawCode = isErrorPayload(payload) ? payload.error?.code : undefined;
     const code = (rawCode && knownCodes[rawCode]) || 'unknown';
     return {
@@ -29,7 +34,7 @@ async function send(url: string): Promise<InventoryResult<Inventory>> {
       message: inventoryErrorMessage[code],
     };
   }
-  return { ok: true, data: payload as Inventory };
+  return { ok: true, data: payload };
 }
 
 function isErrorPayload(value: unknown): value is ErrorPayload {

@@ -25,6 +25,10 @@ func placementReach(px, py float64, x, y int) bool {
 // Place locks the map cell before the bag, as in Strike. A failed debit rolls
 // back the feature. Only the caller receives the resulting inventory.
 func (s *Service) Place(ctx context.Context, gameID, playerID string, x, y, slot int, kind string) (Result, error) {
+	return s.PlaceConfirmed(ctx, gameID, playerID, x, y, slot, kind, "")
+}
+
+func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, roofPlan string) (Result, error) {
 	slug := strings.TrimSuffix(kind, "-v")
 	switch slug {
 	case "wood-wall", "wood-door", "wood-floor":
@@ -49,7 +53,7 @@ func (s *Service) Place(ctx context.Context, gameID, playerID string, x, y, slot
 		return Result{}, ErrNotInReach
 	}
 	if kind == mapstate.RoofTile {
-		return s.placeRoof(ctx, gameID, playerID, x, y, slot)
+		return s.placeRoof(ctx, gameID, playerID, x, y, slot, roofPlan)
 	}
 	base, err := worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
 	if err != nil {
@@ -64,8 +68,11 @@ func (s *Service) Place(ctx context.Context, gameID, playerID string, x, y, slot
 	if err != nil {
 		return Result{}, err
 	}
-	if !placed || (layer != mapstate.LayerFloor && s.presence.Occupied(gameID, x, y)) {
+	if !placed {
 		return Result{}, ErrBlocked
+	}
+	if err := s.checkPlacementPath(ctx, tx, gameID, playerID, x, y); err != nil {
+		return Result{}, err
 	}
 	used, err := inventory.ConsumeOne(ctx, tx, gameID, playerID, slot, slug)
 	if err != nil {
@@ -74,15 +81,16 @@ func (s *Service) Place(ctx context.Context, gameID, playerID string, x, y, slot
 	if !used {
 		return Result{}, ErrMissingItem
 	}
-	slots, err := s.bags.ListTx(ctx, tx, gameID, playerID)
+	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	cell := mapstate.Cell{X: x, Y: y, Layers: map[string]*string{layer: &kind}}
+	if err = s.commitChange(ctx, tx, gameID, &cell); err != nil {
 		return Result{}, err
 	}
-	return Result{Inventory: inventory.Inventory{Capacity: inventory.Capacity, Slots: slots},
-		Cell: mapstate.Cell{X: x, Y: y, Layers: map[string]*string{layer: &kind}}}, nil
+	return Result{Inventory: bag,
+		Cell: cell}, nil
 }
 
 // StationNearby checks the live player position and holds the feature until crafting commits.
@@ -129,9 +137,28 @@ func (s *Service) Door(ctx context.Context, gameID, playerID string, x, y int, k
 	if err != nil {
 		return cell, err
 	}
-	if !changed || (next == base && s.presence.Occupied(gameID, x, y)) {
+	if !changed {
 		return cell, ErrBlocked
 	}
 	cell = mapstate.Cell{X: x, Y: y, Layers: map[string]*string{mapstate.LayerFeature: &next}}
-	return cell, tx.Commit(ctx)
+	err = s.commitChange(ctx, tx, gameID, &cell)
+	return cell, err
+}
+
+// Only feature changes can introduce or remove a building collision.
+func (s *Service) commitChange(ctx context.Context, tx pgx.Tx, gameID string, cell *mapstate.Cell) error {
+	commit := func() error { return mapstate.Commit(ctx, tx, gameID, cell) }
+	value, changed := cell.Layers[mapstate.LayerFeature]
+	if !changed {
+		return commit()
+	}
+	blocking := value != nil && *value != "wood-door-open" && *value != "wood-door-v-open"
+	ok, err := s.presence.CommitPassability(gameID, cell.X, cell.Y, blocking, commit)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrBlocked
+	}
+	return nil
 }

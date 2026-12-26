@@ -5,6 +5,7 @@ export const mapErrorMessage: Record<MapErrorCode, string> = {
   unauthorized: 'Нужно войти снова',
   placement_blocked: 'Клетка занята. Выберите другую',
   chest_not_empty: 'Сначала освободите сундук',
+  roof_changed: 'Комната изменилась. Проверьте форму и стоимость крыши',
   roof_open: 'Выберите клетку внутри замкнутой комнаты',
   roof_large: 'До 256 клеток внутри, не более 45 по каждой стороне',
   roof_door: 'Для крыши нужна дверь',

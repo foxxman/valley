@@ -1,4 +1,4 @@
-import { freeCenter } from '../map/position';
+import { overlapCenter } from '../map/position';
 import Phaser from 'phaser';
 import { gameEnv } from '../env';
 import { AssetKey } from '../assets';
@@ -30,6 +30,7 @@ export class Player {
   private readonly tileSize: number;
   private readonly speed: number;
   private readonly halfSize: number;
+  private previousTile?: { x: number; y: number };
   private readonly pose: AvatarPose;
   private facingAxis: { x: -1 | 0 | 1; y: -1 | 0 | 1 } = { x: 0, y: 1 };
 
@@ -96,6 +97,7 @@ export class Player {
     vx = (vx / length) * moveSpeed * delta;
     vy = (vy / length) * moveSpeed * delta;
 
+    const { x, y } = this.sprite;
     const nextX = this.sprite.x + vx;
     const nextY = this.sprite.y + vy;
 
@@ -105,6 +107,10 @@ export class Player {
 
     if (this.canOccupy(this.sprite.x, nextY)) {
       this.sprite.y = nextY;
+    }
+    if (Math.floor(x / this.tileSize) !== Math.floor(this.sprite.x / this.tileSize) ||
+        Math.floor(y / this.tileSize) !== Math.floor(this.sprite.y / this.tileSize)) {
+      this.previousTile = {x, y};
     }
   }
 
@@ -134,9 +140,16 @@ export class Player {
     }
   }
 
+  correctPosition(x: number, y: number): void {
+    this.sprite.setPosition(x, y);
+    this.previousTile = undefined;
+    this.resolveOverlap();
+  }
+
   resolveOverlap(): void {
     if (this.canOccupy(this.sprite.x, this.sprite.y)) return;
-    const next = freeCenter(this.sprite, this.tileSize, (x, y) => this.world.isWalkableAt(x, y));
+    const next = overlapCenter(this.sprite, this.previousTile, this.tileSize, (x, y) => this.world.isWalkableAt(x, y));
+    this.previousTile = undefined;
     if (next) this.sprite.setPosition(next.x, next.y);
   }
 

@@ -16,10 +16,10 @@ import (
 
 type MapService interface {
 	LootRubble(ctx context.Context, gameID, playerID string, x, y int) (gather.Result, error)
-	RemoveRoof(ctx context.Context, gameID, playerID string, x, y int) (gather.Result, error)
+	RemoveRoof(ctx context.Context, gameID, playerID string, x, y int, roofPlan string) (gather.Result, error)
 	Door(ctx context.Context, gameID, playerID string, x, y int, kind string) (mapstate.Cell, error)
-	Place(ctx context.Context, gameID, playerID string, x, y, slot int, kind string) (gather.Result, error)
-	List(ctx context.Context, gameID string, window mapstate.Window) ([]mapstate.Cell, error)
+	PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, roofPlan string) (gather.Result, error)
+	Snapshot(ctx context.Context, gameID string, window mapstate.Window) (mapstate.Snapshot, error)
 	Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.Result, error)
 	Strike(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.StrikeResult, error)
 }
@@ -29,20 +29,23 @@ type mapPublisher interface {
 }
 
 type mapBody struct {
-	Cells []cellBody `json:"cells"`
+	Revision int64      `json:"revision"`
+	Cells    []cellBody `json:"cells"`
 } //@name mapJournal
 
 type cellBody struct {
-	X      int                `json:"x" example:"1"`
-	Y      int                `json:"y" example:"2"`
-	Layers map[string]*string `json:"layers"`
+	Revision int64              `json:"revision,omitempty"`
+	X        int                `json:"x" example:"1"`
+	Y        int                `json:"y" example:"2"`
+	Layers   map[string]*string `json:"layers"`
 } //@name mapCell
 
 type gatherBody struct {
-	Cells    []cellBody          `json:"cells,omitempty"`
-	Capacity int                 `json:"capacity" example:"20"`
-	Slots    []inventorySlotBody `json:"slots"`
-	Cell     cellBody            `json:"cell"`
+	BagVersion int64               `json:"bagVersion"`
+	Cells      []cellBody          `json:"cells,omitempty"`
+	Capacity   int                 `json:"capacity" example:"20"`
+	Slots      []inventorySlotBody `json:"slots"`
+	Cell       cellBody            `json:"cell"`
 } //@name gatherResult
 
 type gatherRequest struct {
@@ -58,11 +61,12 @@ type strikeRequest struct {
 } //@name strikeRequest
 
 type strikeBody struct {
-	Cells    []cellBody          `json:"cells,omitempty"`
-	Broken   bool                `json:"broken" example:"false"`
-	Capacity int                 `json:"capacity,omitempty" example:"20"`
-	Slots    []inventorySlotBody `json:"slots,omitempty"`
-	Cell     cellBody            `json:"cell"`
+	BagVersion int64               `json:"bagVersion,omitempty"`
+	Cells      []cellBody          `json:"cells,omitempty"`
+	Broken     bool                `json:"broken" example:"false"`
+	Capacity   int                 `json:"capacity,omitempty" example:"20"`
+	Slots      []inventorySlotBody `json:"slots,omitempty"`
+	Cell       cellBody            `json:"cell"`
 } //@name strikeResult
 
 func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession, publish mapPublisher) {
@@ -92,7 +96,7 @@ type mapHandler struct {
 //
 // @Param cx query integer false "Центральный чанк X, по умолчанию 0"
 // @Param cy query integer false "Центральный чанк Y, по умолчанию 0"
-// @Description Квадрат 11×11 чанков. cx и cy передаются вместе.
+// @Description Квадрат 11×11 чанков и общая ревизия карты на момент чтения. cx и cy передаются вместе.
 // @Failure 400 {object} errorBody "invalid_body"
 //
 //	@Success	200	{object}	mapBody
@@ -116,12 +120,14 @@ func (h *mapHandler) list(w http.ResponseWriter, r *http.Request) {
 		window = mapstate.Window{CX: int(x), CY: int(y)}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	cells, err := h.journal.List(r.Context(), r.PathValue("id"), window)
+	snapshot, err := h.journal.Snapshot(r.Context(), r.PathValue("id"), window)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toMapBody(cells))
+	body := toMapBody(snapshot.Cells)
+	body.Revision = snapshot.Revision
+	writeJSON(w, http.StatusOK, body)
 }
 
 // gather срывает цветок в досягаемости и кладёт его в рюкзак.
@@ -179,10 +185,11 @@ func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result 
 	cell, cells := h.publishCells(gameID, result.Cell, result.Cells)
 	bag := toInventoryBody(result.Inventory)
 	writeJSON(w, http.StatusOK, gatherBody{
-		Capacity: bag.Capacity,
-		Slots:    bag.Slots,
-		Cell:     cell,
-		Cells:    cells,
+		BagVersion: bag.BagVersion,
+		Capacity:   bag.Capacity,
+		Slots:      bag.Slots,
+		Cell:       cell,
+		Cells:      cells,
 	})
 }
 
@@ -222,6 +229,7 @@ func (h *mapHandler) strike(w http.ResponseWriter, r *http.Request) {
 	response := strikeBody{Broken: result.Broken, Cell: cell, Cells: cells}
 	if result.Broken {
 		bag := toInventoryBody(result.Inventory)
+		response.BagVersion = bag.BagVersion
 		response.Capacity = bag.Capacity
 		response.Slots = bag.Slots
 	}
@@ -266,18 +274,21 @@ func toCellBody(cell mapstate.Cell) cellBody {
 	for key, value := range cell.Layers {
 		layers[key] = value
 	}
-	return cellBody{X: cell.X, Y: cell.Y, Layers: layers}
+	return cellBody{Revision: cell.Revision, X: cell.X, Y: cell.Y, Layers: layers}
 }
 
 type placeRequest struct {
-	X    *int   `json:"x" binding:"required"`
-	Y    *int   `json:"y" binding:"required"`
-	Slot *int   `json:"slot" binding:"required" minimum:"0" maximum:"19"`
-	Kind string `json:"kind" binding:"required" example:"chest" enums:"chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile"`
+	// Required for roof-tile. Sorted dx,dy offsets relative to the chosen cell, one per tile.
+	RoofPlan string `json:"roofPlan,omitempty" example:"0,0;1,0"`
+	X        *int   `json:"x" binding:"required"`
+	Y        *int   `json:"y" binding:"required"`
+	Slot     *int   `json:"slot" binding:"required" minimum:"0" maximum:"19"`
+	Kind     string `json:"kind" binding:"required" example:"chest" enums:"chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile"`
 } //@name placeRequest
 
 // place устанавливает предмет из выбранной ячейки.
 // @Summary Разместить предмет в квадрате 5×5
+// @Description Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y), в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.
 // @Tags map
 // @Accept json
 // @Produce json
@@ -288,7 +299,7 @@ type placeRequest struct {
 // @Failure 400 {object} errorBody "invalid_body, invalid_kind, not_in_reach"
 // @Failure 401 {object} errorBody
 // @Failure 404 {object} errorBody
-// @Failure 409 {object} errorBody "placement_blocked, missing_item, roof_open, roof_door, roof_large, roof_covered, roof_unsupported, roof_materials"
+// @Failure 409 {object} errorBody "placement_blocked, missing_item, roof_open, roof_door, roof_large, roof_covered, roof_unsupported, roof_materials, roof_changed"
 // @Failure 500 {object} errorBody
 // @Router /api/games/{id}/actions/place [post]
 func (h *mapHandler) place(w http.ResponseWriter, r *http.Request) {
@@ -297,12 +308,12 @@ func (h *mapHandler) place(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body placeRequest
-	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.Slot == nil || body.Kind == "" {
+	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.Slot == nil || body.Kind == "" || (body.Kind == mapstate.RoofTile) != (body.RoofPlan != "") {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
 	gameID := r.PathValue("id")
-	result, err := h.journal.Place(r.Context(), gameID, current.ID, *body.X, *body.Y, *body.Slot, body.Kind)
+	result, err := h.journal.PlaceConfirmed(r.Context(), gameID, current.ID, *body.X, *body.Y, *body.Slot, body.Kind, body.RoofPlan)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -374,39 +385,56 @@ type cellRequest struct {
 // @Failure 500 {object} errorBody
 // @Router /api/games/{id}/actions/loot [post]
 func (h *mapHandler) lootRubble(w http.ResponseWriter, r *http.Request) {
-	h.cellAction(w, r, h.journal.LootRubble)
-}
-
-// @Summary Разобрать крышу над игроком с возвратом всей черепицы
-// @Tags map
-// @Accept json
-// @Produce json
-// @Security AccessCookie
-// @Param id path string true "ID игры"
-// @Param body body cellRequest true "Клетка игрока"
-// @Success 200 {object} gatherBody
-// @Failure 400 {object} errorBody "invalid_body, not_in_reach"
-// @Failure 401 {object} errorBody
-// @Failure 404 {object} errorBody
-// @Failure 409 {object} errorBody "already_taken, bag_full"
-// @Failure 500 {object} errorBody
-// @Router /api/games/{id}/actions/remove-roof [post]
-func (h *mapHandler) removeRoof(w http.ResponseWriter, r *http.Request) {
-	h.cellAction(w, r, h.journal.RemoveRoof)
-}
-
-func (h *mapHandler) cellAction(w http.ResponseWriter, r *http.Request, action func(context.Context, string, string, int, int) (gather.Result, error)) {
 	player, ok := authenticate(w, r, h.sessions)
 	if !ok {
 		return
 	}
 	var body cellRequest
 	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	gameID := r.PathValue("id")
+	result, err := h.journal.LootRubble(r.Context(), gameID, player.ID, *body.X, *body.Y)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	h.publishResult(w, gameID, result)
+}
+
+type removeRoofRequest struct {
+	cellRequest
+	RoofPlan string `json:"roofPlan" binding:"required" example:"0,0;1,0"`
+} //@name removeRoofRequest
+
+// @Summary Разобрать крышу над игроком с возвратом всей черепицы
+// @Description roofPlan содержит смещения всех клеток крыши от клетки игрока в том же формате, что при установке.
+// @Tags map
+// @Accept json
+// @Produce json
+// @Security AccessCookie
+// @Param id path string true "ID игры"
+// @Param body body removeRoofRequest true "Клетка игрока и подтверждённая форма крыши"
+// @Success 200 {object} gatherBody
+// @Failure 400 {object} errorBody "invalid_body, not_in_reach"
+// @Failure 401 {object} errorBody
+// @Failure 404 {object} errorBody
+// @Failure 409 {object} errorBody "already_taken, bag_full, roof_changed"
+// @Failure 500 {object} errorBody
+// @Router /api/games/{id}/actions/remove-roof [post]
+func (h *mapHandler) removeRoof(w http.ResponseWriter, r *http.Request) {
+	player, ok := authenticate(w, r, h.sessions)
+	if !ok {
+		return
+	}
+	var body removeRoofRequest
+	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.RoofPlan == "" {
 		writeError(w, 400, "invalid_body")
 		return
 	}
 	gameID := r.PathValue("id")
-	result, err := action(r.Context(), gameID, player.ID, *body.X, *body.Y)
+	result, err := h.journal.RemoveRoof(r.Context(), gameID, player.ID, *body.X, *body.Y, body.RoofPlan)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

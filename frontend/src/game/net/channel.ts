@@ -29,9 +29,11 @@ type ChannelOptions = {
   selfId: string;
   x: number;
   y: number;
+  onCorrection?: (x: number, y: number) => void;
   onPresence: (view: PresenceView) => void;
   onSubscribed: () => void;
   onChest: (x: number, y: number) => void;
+  onMapInvalid?: () => void;
   onMap: (cell: MapCell, cells?: MapCell[]) => void;
 };
 
@@ -53,7 +55,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ gameId, selfId, x, y, onCorrection, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const remotes = new Map<string, RemotePlayer>();
@@ -163,6 +165,15 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
       if (message.room && message.room !== room) {
         return;
       }
+      if (message.type === 'positionCorrection') {
+        const point = message.payload as {x: number; y: number; ack?: number} | null;
+        if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+        if (pending && pending.id === point.ack) pending.finish(false);
+        place.x = point.x;
+        place.y = point.y;
+        onCorrection?.(point.x, point.y);
+        return;
+      }
       if (message.type === 'positionAck') {
         if (pending && message.payload === pending.id) pending.finish(true);
         return;
@@ -174,13 +185,16 @@ export function openGameChannel({ gameId, selfId, x, y, onPresence, onMap, onSub
       }
       if (message.type === 'map') {
         const cell = readMapCell(message.payload);
-        if (!cell) return;
-        const extra = (message.payload as {cells?: unknown}).cells;
-        if (extra === undefined) onMap(cell);
-        else if (Array.isArray(extra)) {
-          const cells = extra.map(readMapCell);
-          if (cells.every((c): c is MapCell => c !== null)) onMap(cell, cells);
+        const extra = (message.payload as {cells?: unknown} | null)?.cells;
+        const cells = Array.isArray(extra) ? extra.map(readMapCell) : [];
+        if (!cell || !Number.isSafeInteger(cell.revision) || (cell.revision ?? 0) < 1 ||
+            (extra !== undefined && !Array.isArray(extra)) ||
+            !cells.every((c): c is MapCell => c !== null)) {
+          // A damaged batch can be the last event in this room.
+          onMapInvalid?.();
+          return;
         }
+        onMap(cell, cells.length ? cells : undefined);
         return;
       }
       const payload = (message.payload ?? {}) as Payload;
@@ -247,18 +261,19 @@ function readMapCell(payload: unknown): MapCell | null {
   if (typeof payload !== 'object' || payload === null) {
     return null;
   }
-  const body = payload as { x?: unknown; y?: unknown; layers?: unknown };
+  const body = payload as { x?: unknown; y?: unknown; layers?: unknown; revision?: unknown };
   if (typeof body.x !== 'number' || typeof body.y !== 'number' || !Number.isInteger(body.x) || !Number.isInteger(body.y)) {
     return null;
   }
-  if (typeof body.layers !== 'object' || body.layers === null) {
+  if (typeof body.layers !== 'object' || body.layers === null || Array.isArray(body.layers) || !Object.keys(body.layers).length) {
     return null;
   }
   const layers: MapCell['layers'] = {};
   for (const [name, value] of Object.entries(body.layers as Record<string, unknown>)) {
-    if (typeof value === 'string' || value === null) {
-      layers[name] = value;
-    }
+    if (typeof value !== 'string' && value !== null) return null;
+    layers[name] = value;
   }
-  return { x: body.x, y: body.y, layers };
+  const cell: MapCell = { x: body.x, y: body.y, layers };
+  if (typeof body.revision === 'number') cell.revision = body.revision;
+  return cell;
 }

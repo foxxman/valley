@@ -48,7 +48,7 @@ func TestListReturnsSlots(t *testing.T) {
 	if slots.gameID != gameID || slots.playerID != playerID {
 		t.Fatalf("query game %s player %s", slots.gameID, slots.playerID)
 	}
-	if bag.Capacity != Capacity || len(bag.Slots) != 1 || bag.Slots[0].Index != 3 || bag.Slots[0].Item.Slug != "wood" {
+	if bag.Capacity != Capacity || bag.BagVersion != 42 || len(bag.Slots) != 1 || bag.Slots[0].Index != 3 || bag.Slots[0].Item.Slug != "wood" {
 		t.Fatalf("bag %+v", bag)
 	}
 }
@@ -72,14 +72,14 @@ type fakeSlots struct {
 	lists    int
 }
 
-func (f *fakeSlots) List(_ context.Context, gameID, playerID string) ([]Slot, error) {
+func (f *fakeSlots) List(_ context.Context, gameID, playerID string) (Inventory, error) {
 	f.lists++
 	f.gameID = gameID
 	f.playerID = playerID
 	if f.err != nil {
-		return nil, f.err
+		return Inventory{}, f.err
 	}
-	return f.slots, nil
+	return Inventory{Slots: f.slots, BagVersion: 42}, nil
 }
 
 func TestListSlotError(t *testing.T) {

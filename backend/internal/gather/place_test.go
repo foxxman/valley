@@ -62,7 +62,8 @@ func TestPlaceChest(t *testing.T) {
 	if first != nil || !errors.Is(second, ErrBlocked) || w.slotCount(t, a)+w.slotCount(t, b) != 3 {
 		t.Fatalf("race %v %v", first, second)
 	}
-	cells, err := w.svc.List(ctx, w.gameID, mapstate.Window{})
+	snapshot, err := w.svc.Snapshot(ctx, w.gameID, mapstate.Window{})
+	cells := snapshot.Cells
 	if err != nil || len(cells) != 1 || *cells[0].Layers["feature"] != "chest" {
 		t.Fatalf("%v %v", cells, err)
 	}

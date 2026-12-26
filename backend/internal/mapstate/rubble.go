@@ -11,7 +11,7 @@ import (
 
 // LockRubble serializes pickups with collapses before locking a player's bag.
 func LockRubble(ctx context.Context, tx pgx.Tx, gameID string, x, y int) (int, error) {
-	if err := LockBuilding(ctx, tx, gameID); err != nil {
+	if err := lockRegion(ctx, tx, gameID, x, y, 0); err != nil {
 		return 0, err
 	}
 	if err := lockCell(ctx, tx, gameID, x, y); err != nil {
@@ -50,7 +50,7 @@ func SaveRubble(ctx context.Context, tx pgx.Tx, gameID string, x, y, remaining i
 // Exposed holds a shared lock until the caller finishes using the object.
 // Other users can proceed concurrently, but a collapse cannot bury it mid-action.
 func Exposed(ctx context.Context, tx pgx.Tx, gameID string, x, y int) (bool, error) {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext($1), hashtext('building'))`, gameID); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext($1), hashtext($2))`, gameID, chunkKey(chunkIndex(x), chunkIndex(y))); err != nil {
 		return false, err
 	}
 	var clear bool

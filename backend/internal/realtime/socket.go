@@ -50,7 +50,7 @@ func Serve(
 	}()
 
 	go func() {
-		writeLoop(ctx, conn, client.events)
+		writeLoop(ctx, conn, client)
 		cancel()
 	}()
 	readLoop(ctx, conn, client, router)
@@ -80,7 +80,7 @@ func readLoop(ctx context.Context, conn *websocket.Conn, client *Client, router 
 	}
 }
 
-func writeLoop(ctx context.Context, conn *websocket.Conn, events <-chan Envelope) {
+func writeLoop(ctx context.Context, conn *websocket.Conn, client *Client) {
 	ticker := time.NewTicker(pingInterval)
 	defer ticker.Stop()
 	for {
@@ -94,10 +94,13 @@ func writeLoop(ctx context.Context, conn *websocket.Conn, events <-chan Envelope
 			if err != nil {
 				return
 			}
-		case env, ok := <-events:
+		case <-client.overflow:
+			return
+		case env, ok := <-client.events:
 			if !ok {
 				return
 			}
+			client.refillMoves()
 			body, err := json.Marshal(env)
 			if err != nil {
 				continue

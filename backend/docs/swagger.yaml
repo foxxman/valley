@@ -130,6 +130,8 @@ definitions:
     type: object
   gatherResult:
     properties:
+      bagVersion:
+        type: integer
       capacity:
         example: 20
         type: integer
@@ -155,6 +157,8 @@ definitions:
     type: object
   inventory:
     properties:
+      bagVersion:
+        type: integer
       capacity:
         example: 20
         type: integer
@@ -201,6 +205,8 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      revision:
+        type: integer
       x:
         example: 1
         type: integer
@@ -214,6 +220,8 @@ definitions:
         items:
           $ref: '#/definitions/mapCell'
         type: array
+      revision:
+        type: integer
     type: object
   placeRequest:
     properties:
@@ -230,6 +238,11 @@ definitions:
         - wood-post
         - roof-tile
         example: chest
+        type: string
+      roofPlan:
+        description: Required for roof-tile. Sorted dx,dy offsets relative to the
+          chosen cell, one per tile.
+        example: 0,0;1,0
         type: string
       slot:
         maximum: 19
@@ -301,6 +314,20 @@ definitions:
         example: wood
         type: string
     type: object
+  removeRoofRequest:
+    properties:
+      roofPlan:
+        example: 0,0;1,0
+        type: string
+      x:
+        type: integer
+      "y":
+        type: integer
+    required:
+    - roofPlan
+    - x
+    - "y"
+    type: object
   strikeRequest:
     properties:
       kind:
@@ -329,6 +356,8 @@ definitions:
     type: object
   strikeResult:
     properties:
+      bagVersion:
+        type: integer
       broken:
         example: false
         type: boolean
@@ -842,6 +871,8 @@ paths:
     post:
       consumes:
       - application/json
+      description: Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y),
+        в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.
       parameters:
       - description: ID игры
         in: path
@@ -875,7 +906,7 @@ paths:
             $ref: '#/definitions/errorResponse'
         "409":
           description: placement_blocked, missing_item, roof_open, roof_door, roof_large,
-            roof_covered, roof_unsupported, roof_materials
+            roof_covered, roof_unsupported, roof_materials, roof_changed
           schema:
             $ref: '#/definitions/errorResponse'
         "500":
@@ -891,18 +922,20 @@ paths:
     post:
       consumes:
       - application/json
+      description: roofPlan содержит смещения всех клеток крыши от клетки игрока в
+        том же формате, что при установке.
       parameters:
       - description: ID игры
         in: path
         name: id
         required: true
         type: string
-      - description: Клетка игрока
+      - description: Клетка игрока и подтверждённая форма крыши
         in: body
         name: body
         required: true
         schema:
-          $ref: '#/definitions/cellRequest'
+          $ref: '#/definitions/removeRoofRequest'
       produces:
       - application/json
       responses:
@@ -923,7 +956,7 @@ paths:
           schema:
             $ref: '#/definitions/errorResponse'
         "409":
-          description: already_taken, bag_full
+          description: already_taken, bag_full, roof_changed
           schema:
             $ref: '#/definitions/errorResponse'
         "500":
@@ -1113,7 +1146,8 @@ paths:
       - inventory
   /api/games/{id}/map:
     get:
-      description: Квадрат 11×11 чанков. cx и cy передаются вместе.
+      description: Квадрат 11×11 чанков и общая ревизия карты на момент чтения. cx
+        и cy передаются вместе.
       parameters:
       - description: ID игры
         in: path

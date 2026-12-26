@@ -20,6 +20,7 @@ type apiFailure struct {
 }
 
 var serviceFailures = map[error]apiFailure{
+	gather.ErrRoofChanged:       {status: 409, code: "roof_changed"},
 	gather.ErrRoofCovered:       {status: 409, code: "roof_covered"},
 	gather.ErrRoofUnsupported:   {status: 409, code: "roof_unsupported"},
 	gather.ErrRoofMaterials:     {status: 409, code: "roof_materials"},
@@ -52,6 +53,7 @@ var serviceFailures = map[error]apiFailure{
 }
 
 var errorMessage = map[string]string{
+	"roof_changed":        "Комната изменилась. Проверьте форму и стоимость крыши",
 	"roof_covered":        "Комната уже накрыта",
 	"roof_unsupported":    "Добавьте опоры в отмеченных местах",
 	"roof_materials":      "Недостаточно черепицы",

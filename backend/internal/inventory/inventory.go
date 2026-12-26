@@ -28,6 +28,7 @@ type Slot struct {
 }
 
 type Inventory struct {
-	Capacity int
-	Slots    []Slot
+	BagVersion int64
+	Capacity   int
+	Slots      []Slot
 }
