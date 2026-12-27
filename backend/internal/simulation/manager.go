@@ -71,6 +71,8 @@ type observer struct {
 type session struct {
 	game           game.Game
 	started, ended time.Time
+	base           time.Duration
+	clockReady     bool
 	cancel         context.CancelFunc
 	done           chan struct{}
 	players        map[string]observer
@@ -103,6 +105,20 @@ func (m *Manager) Join(g game.Game, c *realtime.Client, x, y float64) {
 		m.Vitals.Join(g.ID, c, x, y)
 	}
 	s.players[c.PlayerID()] = observer{c, point{x, y}, room}
+}
+
+// Elapsed uses the same active timeline as weather and NPCs. A negative
+// value means the session has not loaded the previous checkpoint yet.
+func (m *Manager) Elapsed(id string) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.worlds[strings.ToLower(id)]; s != nil && s.clockReady {
+		if !s.ended.IsZero() {
+			return s.base + s.ended.Sub(s.started)
+		}
+		return s.base + time.Since(s.started)
+	}
+	return -1
 }
 
 func (m *Manager) Move(id string, c *realtime.Client, x, y float64) {
@@ -201,6 +217,10 @@ func (m *Manager) run(ctx context.Context, s *session, prior chan struct{}) {
 		case <-time.After(time.Second):
 		}
 	}
+	m.mu.Lock()
+	s.base = base
+	s.clockReady = true
+	m.mu.Unlock()
 	stats := m.simulate(ctx, s, base)
 	m.mu.Lock()
 	elapsed := base + s.ended.Sub(s.started)
@@ -293,6 +313,7 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 			now := base + start.Sub(s.started)
 			if w.population != nil {
 				w.population.drain(now)
+				w.ripen(now)
 				for _, req := range requests {
 					w.interact(req, players, now)
 				}

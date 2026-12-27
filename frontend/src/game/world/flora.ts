@@ -8,6 +8,7 @@ export const FloraKind = {
   Flower3: 'flower-3',
   Lily: 'lily',
   Grass1: 'grass-1',
+  BerryBush: 'berry-bush',
 } as const;
 
 export type FloraKind = (typeof FloraKind)[keyof typeof FloraKind];
@@ -29,6 +30,7 @@ export const FLORA_ASSET: Record<FloraKind, AssetKey> = {
   [FloraKind.Flower2]: AssetKey.Flower2,
   [FloraKind.Flower3]: AssetKey.Flower3,
   [FloraKind.Lily]: AssetKey.Lily,
+  [FloraKind.BerryBush]: AssetKey.BerryBush,
   [FloraKind.Grass1]: AssetKey.GrassTuft1,
 };
 

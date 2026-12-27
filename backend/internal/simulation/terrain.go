@@ -94,6 +94,9 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 	f := &c.cells[index(t)]
 	if v, ok := cell.Layers[mapstate.LayerFlora]; ok {
 		*f &^= bloom | berries
+		if v != nil && mapstate.Berries(*v, t.x, t.y) {
+			*f |= berries
+		}
 		if v != nil && mapstate.IsFlower(*v) {
 			*f |= bloom
 		}

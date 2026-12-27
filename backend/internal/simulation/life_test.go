@@ -132,6 +132,31 @@ func TestBuildAndResume(t *testing.T) {
 	if v.Body.Food < 50 {
 		t.Fatal("no forage")
 	}
+	// Simulate a world checkpoint close to the deadline. Only the first
+	// tick at or after that deadline should publish a new harvest.
+	var deadline int64
+	if err := pool.QueryRow(ctx, "SELECT ripe_at_ms FROM map_cells WHERE game_id=$1 AND ripe_at_ms IS NOT NULL", g.ID).Scan(&deadline); err != nil {
+		t.Fatal(err)
+	}
+	due := time.Duration(deadline) * time.Millisecond
+	if due < now+mapstate.BerryDelay-time.Second || due > now+mapstate.BerryDelay {
+		t.Fatal("NPC clock", due, now)
+	}
+	w.ripen(due - time.Second)
+	(<-p.finished)()
+	if p.nextRipening != due || len(changes) > 0 {
+		t.Fatal("premature regrowth")
+	}
+	w.ripen(due)
+	(<-p.finished)()
+	if len(changes) != 1 {
+		t.Fatal("missing patch")
+	}
+	patch := <-changes
+	w.grid.apply(patch)
+	if !w.grid.has(tile{patch.cell.X, patch.cell.Y}, berries) {
+		t.Fatal("not visible to AI")
+	}
 	p.close()
 	restored := newWorld(g)
 	restored.startPeople(ctx, service)
@@ -235,5 +260,29 @@ func TestRouteAndMorning(t *testing.T) {
 	w.livePerson(h, start+8*time.Minute, time.Second/10)
 	if v.Rest.Kind != "" {
 		t.Fatal("overslept")
+	}
+}
+
+func TestBerryPatchChangesForaging(t *testing.T) {
+	at := tile{-1, -1}
+	g := grid{region(at): &terrain{}}
+	for i, kind := range []string{"grass-1", mapstate.EmptyBush, "grass-1"} {
+		g.apply(change{cell: mapstate.Cell{X: at.x, Y: at.y, Revision: int64(i + 1), Layers: map[string]*string{"flora": &kind}}})
+		if g.has(at, berries) != (i != 1) {
+			t.Fatal(kind)
+		}
+	}
+}
+
+func TestHarvestClockRequiresLoadedSession(t *testing.T) {
+	start := time.Now()
+	s := &session{started: start, ended: start.Add(4 * time.Minute), base: 2 * time.Hour}
+	m := Manager{worlds: map[string]*session{"game": s}}
+	if m.Elapsed("game") >= 0 || m.Elapsed("missing") >= 0 {
+		t.Fatal("unloaded clock")
+	}
+	s.clockReady = true
+	if got := m.Elapsed("GAME"); got != 2*time.Hour+4*time.Minute {
+		t.Fatal(got)
 	}
 }

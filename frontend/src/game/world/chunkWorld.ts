@@ -48,6 +48,7 @@ const floraByName: Record<string, FloraKind> = {
   [FloraKind.Flower2]: FloraKind.Flower2,
   [FloraKind.Flower3]: FloraKind.Flower3,
   [FloraKind.Lily]: FloraKind.Lily,
+  [FloraKind.BerryBush]: FloraKind.BerryBush,
   [FloraKind.Grass1]: FloraKind.Grass1,
 };
 

@@ -164,3 +164,74 @@ func TestWildBerriesOnceWithFullBag(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBerryRegrowth(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, "UPDATE games SET generator_version=3, world_seed=152 WHERE id=$1", w.gameID); err != nil {
+		t.Fatal(err)
+	}
+	g, err := w.svc.games.Find(ctx, w.gameID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := 47 * time.Minute
+	w.svc.Elapsed = func(id string) time.Duration {
+		if id != g.ID {
+			t.Error("wrong clock")
+		}
+		return now
+	}
+	const x, y = 5, 8
+	a, b := w.player(t), w.player(t)
+	w.stand(t, a, x, y)
+	w.stand(t, b, x, y)
+	pick := func(id string) error {
+		result, err := w.svc.Gather(ctx, g.ID, id, x, y, "berries")
+		if err == nil {
+			if v := result.Cell.Layers["flora"]; v == nil || *v != mapstate.EmptyBush {
+				t.Error("bush disappeared")
+			}
+		}
+		return err
+	}
+	ripen := func(when time.Duration, expected int) {
+		cells, err := mapstate.RipenBerries(ctx, w.pool, g, when)
+		if err != nil || len(cells) != expected {
+			t.Fatalf("at %v: %v %v", when, cells, err)
+		}
+		if expected > 0 && (cells[0].Revision == 0 || cells[0].X != x || cells[0].Y != y || *cells[0].Layers["flora"] != "grass-1") {
+			t.Fatal(cells)
+		}
+	}
+	// Old harvested cells include flowers. Only a natural berry can be revived.
+	if _, err = w.pool.Exec(ctx, `INSERT INTO map_cells(game_id,x,y,layer,value,ripe_at_ms)
+ VALUES ($1,5,8,'flora',NULL,0),($1,8,8,'flora',NULL,0)`, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	ripen(now, 1)
+	var cleared bool
+	if err = w.pool.QueryRow(ctx, "SELECT value IS NULL AND ripe_at_ms IS NULL FROM map_cells WHERE game_id=$1 AND x=8 AND y=8", g.ID).Scan(&cleared); err != nil || !cleared {
+		t.Fatal("legacy non-berry", err)
+	}
+	if err := pick(a); err != nil {
+		t.Fatal(err)
+	}
+	now += 72 * time.Minute
+	ripen(now-time.Millisecond, 0)
+	if err := pick(b); err != ErrAlreadyTaken {
+		t.Fatal("premature", err)
+	}
+	ripen(now, 1)
+	ripen(now, 0)
+	done := make(chan error, 2)
+	for _, id := range []string{a, b} {
+		go func() { done <- pick(id) }()
+	}
+	first, second := <-done, <-done
+	if !(first == nil && second == ErrAlreadyTaken || second == nil && first == ErrAlreadyTaken) {
+		t.Fatal("duplicate harvest", first, second)
+	}
+	ripen(now+72*time.Minute-time.Millisecond, 0)
+	ripen(now+72*time.Minute, 1)
+}

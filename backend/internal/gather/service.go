@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"game/backend/internal/vitals"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -65,6 +66,7 @@ type StrikeResult struct {
 }
 
 type Service struct {
+	Elapsed  func(string) time.Duration
 	Vitals   *vitals.Service
 	pool     txBeginner
 	cells    Cells
@@ -128,6 +130,7 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	if !clear {
 		return Result{}, ErrBlocked
 	}
+	cell := clearedFlora(x, y)
 	if kind == "berries" {
 		err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM map_cells WHERE game_id=$1 AND x=$2 AND y=$3 AND layer IN ('feature','floor','torch') AND value IS NOT NULL)`, gameID, x, y).Scan(&clear)
 		if err != nil {
@@ -136,48 +139,56 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 		if !clear {
 			return Result{}, ErrBlocked
 		}
-	}
-	claim, err := s.cells.ClaimFlora(ctx, tx, gameID, x, y)
-	if err != nil {
-		return Result{}, err
-	}
-	if claim.Taken {
-		return Result{}, ErrAlreadyTaken
-	}
-	slug := claim.Held
-	if claim.Inserted {
-		if kind == "berries" && mapstate.Berries(base.Flora, x, y) {
-			base.Flora = kind
-		}
-		if base.Flora != kind {
+		if !mapstate.Berries(base.Flora, x, y) {
 			return Result{}, ErrAlreadyTaken
 		}
-		slug = base.Flora
-	} else if slug == "" {
-		return Result{}, fmt.Errorf("claim flora %s %d,%d", gameID, x, y)
-	}
-
-	if kind == "berries" && slug != kind {
-		return Result{}, ErrAlreadyTaken
-	}
-	if slug != "berries" {
+		var now time.Duration
+		if s.Elapsed != nil {
+			now = s.Elapsed(gameID)
+			if now < 0 {
+				return Result{}, ErrNotInReach
+			}
+		}
+		picked, err := mapstate.PickBerries(ctx, tx, gameID, x, y, now)
+		if err != nil {
+			return Result{}, err
+		}
+		if !picked {
+			return Result{}, ErrAlreadyTaken
+		}
+		empty := mapstate.EmptyBush
+		cell.Layers[mapstate.LayerFlora] = &empty
+	} else {
+		claim, err := s.cells.ClaimFlora(ctx, tx, gameID, x, y)
+		if err != nil {
+			return Result{}, err
+		}
+		if claim.Taken || claim.Inserted && base.Flora != kind {
+			return Result{}, ErrAlreadyTaken
+		}
+		slug := claim.Held
+		if claim.Inserted {
+			slug = base.Flora
+		}
+		if slug == "" {
+			return Result{}, fmt.Errorf("claim flora %s %d,%d", gameID, x, y)
+		}
 		if err := s.bags.Grant(ctx, tx, gameID, playerID, slug, 1); err != nil {
 			if errors.Is(err, inventory.ErrBagFull) {
 				return Result{}, ErrBagFull
 			}
 			return Result{}, err
 		}
-
 	}
 	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err
 	}
-	cell := clearedFlora(x, y)
+
 	if err := mapstate.Commit(ctx, tx, gameID, &cell); err != nil {
 		return Result{}, err
 	}
-	if slug == "berries" {
+	if kind == "berries" {
 		s.Vitals.Feed(gameID, playerID)
 	}
 	return Result{

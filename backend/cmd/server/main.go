@@ -88,6 +88,7 @@ func run() error {
 	crafting := craft.NewService(pool, bagRepo, games, gathering)
 
 	gathering.Vitals = needs
+	gathering.Elapsed = sim.Elapsed
 	crafting.Vitals = needs
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthcheck", health.NewHandler(pool))
