@@ -1,4 +1,8 @@
 import type Phaser from 'phaser';
+import { AssetKey } from '../assets';
+import { swimStateAt } from '../entities/swim';
+import { AvatarPose } from '../visual/avatar';
+import type { ChunkWorld } from '../world/chunkWorld';
 import type { RoofLayer } from '../roof/RoofLayer';
 import { actorDepth } from '../visual/depth';
 import { SHADOW } from '../visual/trees';
@@ -6,10 +10,15 @@ import { rabbitFrame, rabbitPose } from './rabbit';
 import type { Npc, Point } from './snapshot';
 
 const SAMPLE_MS = 100;
+const facing = {
+  left: { x: -1, y: 0 }, right: { x: 1, y: 0 },
+  up: { x: 0, y: -1 }, down: { x: 0, y: 1 },
+};
 
 class NpcView {
   private readonly sprite: Phaser.GameObjects.Image;
-  private readonly shadow: Phaser.GameObjects.Image;
+  private readonly rabbitShadow?: Phaser.GameObjects.Image;
+  private readonly avatar?: AvatarPose;
   private remaining = 0;
   private distance = 0;
   x: number;
@@ -18,9 +27,14 @@ class NpcView {
   constructor(private readonly scene: Phaser.Scene, public npc: Npc, private readonly tile: number) {
     this.x = npc.x;
     this.y = npc.y;
+    if (npc.kind === 'human') {
+      this.sprite = scene.add.image(npc.x, npc.y, AssetKey.Player).setVisible(false);
+      this.avatar = new AvatarPose(this.sprite, tile);
+      return;
+    }
     this.sprite = scene.add.image(npc.x, npc.y, rabbitFrame(scene, npc.facing, 'sit'))
       .setDisplaySize(tile, tile).setOrigin(0.5, 1).setVisible(false);
-    this.shadow = scene.add.image(npc.x, npc.y, SHADOW)
+    this.rabbitShadow = scene.add.image(npc.x, npc.y, SHADOW)
       .setDisplaySize(tile * 0.625, tile * 0.1875).setAlpha(0.35).setDepth(2).setVisible(false);
   }
 
@@ -36,7 +50,7 @@ class NpcView {
     }
   }
 
-  update(time: number, delta: number, roofs: RoofLayer | null) {
+  update(time: number, delta: number, roofs: RoofLayer | null, world: ChunkWorld) {
     const { npc, sprite, tile } = this;
     // Finish at the last server position, never extrapolate past a missing packet.
     const moving = this.remaining > 0;
@@ -52,8 +66,14 @@ class NpcView {
       this.distance = 0;
     }
     const visible = !roofs?.hiddenAt(Math.floor(this.x / tile), Math.floor(this.y / tile));
-    this.shadow.setVisible(visible);
     sprite.setVisible(visible);
+    if (npc.kind === 'human') {
+      sprite.setPosition(this.x, this.y);
+      // Use the interpolated tile so the waterline moves in sync with the feet.
+      this.avatar?.update(swimStateAt(world, this.x, this.y, tile), facing[npc.facing]);
+      return visible;
+    }
+    this.rabbitShadow?.setVisible(visible);
     if (!visible) return false;
     const { pose, lift } = rabbitPose(npc.state, moving ? this.distance : 0, tile, time);
     const key = rabbitFrame(this.scene, npc.facing, pose);
@@ -62,13 +82,13 @@ class NpcView {
     sprite.setPosition(this.x, foot - lift).setFlipX(npc.facing === 'left');
     const depth = actorDepth(foot);
     if (sprite.depth !== depth) sprite.setDepth(depth);
-    this.shadow.setPosition(this.x, foot - tile / 16);
+    this.rabbitShadow?.setPosition(this.x, foot - tile / 16);
     return true;
   }
 
   destroy() {
     this.sprite.destroy();
-    this.shadow.destroy();
+    this.rabbitShadow?.destroy();
   }
 }
 
@@ -76,7 +96,7 @@ export class NpcManager {
   private readonly views = new Map<string, NpcView>();
   private debug?: { line: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text };
 
-  constructor(private readonly scene: Phaser.Scene, private readonly tile: number) {}
+  constructor(private readonly scene: Phaser.Scene, private readonly tile: number, private readonly world: ChunkWorld) {}
 
   replace(npcs: Npc[]) {
     const present = new Set(npcs.map(npc => npc.id));
@@ -87,8 +107,11 @@ export class NpcManager {
     }
     for (const npc of npcs) {
       const current = this.views.get(npc.id);
-      if (current) current.receive(npc);
-      else this.views.set(npc.id, new NpcView(this.scene, npc, this.tile));
+      if (current?.npc.kind === npc.kind) current.receive(npc);
+      else {
+        current?.destroy();
+        this.views.set(npc.id, new NpcView(this.scene, npc, this.tile));
+      }
     }
   }
 
@@ -96,7 +119,7 @@ export class NpcManager {
     let nearest: NpcView | undefined;
     let distance = Infinity;
     for (const view of this.views.values()) {
-      if (!view.update(time, delta, roofs) || !this.debug || !this.scene.cameras.main.worldView.contains(view.x, view.y)) continue;
+      if (!view.update(time, delta, roofs, this.world) || !this.debug || !this.scene.cameras.main.worldView.contains(view.x, view.y)) continue;
       const d = Math.hypot(view.x - player.x, view.y - player.y);
       if (d < distance) {
         nearest = view;

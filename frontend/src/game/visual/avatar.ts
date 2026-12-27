@@ -111,7 +111,7 @@ export class AvatarPose {
     this.lastX = sprite.x;
     this.lastY = sprite.y;
     this.shadow = sprite.scene.add.image(sprite.x, sprite.y, SHADOW)
-      .setDisplaySize(size * 0.875, size * 0.25).setAlpha(0.34).setDepth(2);
+      .setDisplaySize(size * 0.875, size * 0.25).setAlpha(0.34).setDepth(2).setVisible(sprite.visible);
     sprite.once('destroy', () => this.shadow.destroy());
   }
 
@@ -145,7 +145,7 @@ export class AvatarPose {
     const foot = sprite.y + size / 2;
     const depth = actorDepth(foot);
     if (sprite.depth !== depth) sprite.setDepth(depth);
-    this.shadow.setPosition(sprite.x, foot - size / 16).setVisible(!swim.inWater);
+    this.shadow.setPosition(sprite.x, foot - size / 16).setVisible(sprite.visible && !swim.inWater);
     applySwimCrop(sprite, size * sprite.frame.width / 16, swim.clipBottom);
   }
 }

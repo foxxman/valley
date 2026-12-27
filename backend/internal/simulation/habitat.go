@@ -7,6 +7,7 @@ import (
 
 // Actor identity belongs to its habitat, even after crossing a chunk boundary.
 func (w *world) populate(p chunk) {
+	w.populateWanderer(p)
 	seed := uint64(w.game.WorldSeed)
 	rng := rand.New(rand.NewPCG(seed, uint64(uint32(p.x))<<32|uint64(uint32(p.y))))
 	// Always offer a first encounter in the starting clearing.
@@ -32,6 +33,33 @@ func (w *world) populate(p chunk) {
 			used[t] = true
 			w.actors[id] = &resident{actor: newRabbit(id, t, int64(seed)+int64(slot)), origin: p}
 			break
+		}
+	}
+}
+
+// Rabbits average 0.15 * 1.5 per chunk. Roll humans independently so
+// introducing a new species never shifts the rabbit sequence.
+func (w *world) populateWanderer(p chunk) {
+	rng := rand.New(rand.NewPCG(uint64(w.game.WorldSeed)^0xb77d21de, uint64(uint32(p.x))<<32|uint64(uint32(p.y))))
+	if rng.IntN(400) >= 9 {
+		return
+	}
+	id := fmt.Sprintf("human:%d:%d", p.x, p.y)
+	if w.actors[id] != nil {
+		return
+	}
+	start := rng.IntN(size * size)
+	for i := 0; i < size*size; i++ {
+		j := (start + 73*i) % (size * size)
+		t := tile{p.x*size + j%size, p.y*size + j/size}
+		if !w.grid.walkable(t) {
+			continue
+		}
+		for _, offset := range cardinal {
+			if w.grid.passable(tile{t.x + offset.x, t.y + offset.y}, true) {
+				w.actors[id] = &resident{actor: &wanderer{id: id, pos: t.center(), facing: "down", state: "idle", rng: rng}, origin: p}
+				return
+			}
 		}
 	}
 }

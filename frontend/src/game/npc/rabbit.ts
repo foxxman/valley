@@ -49,7 +49,7 @@ export function rabbitFrame(scene: Phaser.Scene, facing: Npc['facing'], pose: Po
   return key;
 }
 
-export function rabbitPose(state: Npc['state'], distance: number, tile: number, time: number) {
+export function rabbitPose(state: Extract<Npc, { kind: 'rabbit' }>['state'], distance: number, tile: number, time: number) {
   if (distance > 0) {
     const stride = state === 'flee' ? 1.5 * tile : 0.75 * tile;
     const height = Math.sin(Math.PI * ((distance % stride) / stride));

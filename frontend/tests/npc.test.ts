@@ -5,6 +5,7 @@ import { NpcManager } from '../src/game/npc/NpcManager';
 import { rabbitPose } from '../src/game/npc/rabbit';
 import { readNpcSnapshot, type Npc } from '../src/game/npc/snapshot';
 
+const human: Npc = { kind: 'human', behavior: 'wanderer', id: 'h1', state: 'idle', facing: 'left', x: 16, y: 16 };
 const bunny: Npc = { kind: 'rabbit', id: 'r1', state: 'idle', facing: 'down', x: -10, y: 50 };
 
 test('full NPC snapshot rejects invalid batches, accepts negative coordinates and empty areas', () => {
@@ -15,6 +16,18 @@ test('full NPC snapshot rejects invalid batches, accepts negative coordinates an
   for (const invalid of [null, { x: Infinity }, { id: '' }, { state: 'rogue' }, { target: { x: 2 } }]) {
     assert.equal(read([bunny, invalid && { ...bunny, id: 'r2', ...invalid }]), null);
   }
+});
+
+test('mixed NPC snapshots validate species-specific states and human behavior', () => {
+  const read = npc => readNpcSnapshot({ tick: 1, npcs: [bunny, npc] });
+  for (const state of ['idle', 'walk', 'swim']) {
+    const npc = { ...human, state };
+    assert.deepEqual(read(npc)?.npcs, [bunny, npc]);
+  }
+  assert.ok(read({ ...human, behavior: undefined }));
+  assert.equal(read({ ...human, behavior: 'invalid' }), null);
+  assert.equal(read({ ...human, state: 'flee' }), null);
+  assert.equal(read({ ...human, kind: 'rabbit', state: 'swim' }), null);
 });
 
 test('NPC stream is isolated by room and connection and accepts a fresh tick after reconnect', t => {
@@ -55,24 +68,31 @@ test('rabbit pose distinguishes grazing and alarm, jump height follows ground di
   assert.equal(rabbitPose('wander', 24, 32, 0).lift, 0);
 });
 
-test('NPC manager reuses images, smooths samples, keeps a grounded shadow and clears both on removal', () => {
+function fakeScene() {
   const images = [];
   const scene = {
     textures: { exists: () => true },
     add: { image: (x, y, key) => {
       const image = {
-        x, y, texture: { key }, destroyed: false,
+        x, y, scene, frame: { width: 16, height: 16 }, texture: { key }, destroyed: false,
+        once(event, handler) { if (event === 'destroy') this.onDestroy = handler; },
+        setCrop(...values) { this.crop = values; return this; },
         setDisplaySize() { return this; }, setOrigin() { return this; }, setAlpha() { return this; },
         setVisible(v) { this.visible = v; return this; },
         setPosition(x, y) { this.x = x; this.y = y; return this; },
-        setFlipX() { return this; }, setTexture(k) { this.texture.key = k; return this; },
-        setDepth(d) { this.depth = d; return this; }, destroy() { this.destroyed = true; },
+        setFlipX(flip) { this.flipX = flip; return this; }, setTexture(k) { this.texture.key = k; return this; },
+        setDepth(d) { this.depth = d; return this; }, destroy() { this.destroyed = true; this.onDestroy?.(); },
       };
       images.push(image);
       return image;
     } },
   };
-  const manager = new NpcManager(scene, 32);
+  return { scene, images };
+}
+
+test('NPC manager reuses images, smooths samples, keeps a grounded shadow and clears both on removal', () => {
+  const { scene, images } = fakeScene();
+  const manager = new NpcManager(scene, 32, {});
   manager.replace([bunny]);
   manager.update(0, 16, null, bunny);
   const [sprite, shadow] = images;
@@ -92,6 +112,37 @@ test('NPC manager reuses images, smooths samples, keeps a grounded shadow and cl
   manager.replace([]);
   assert.ok(images.every(image => image.destroyed));
   manager.replace([bunny]);
+  manager.destroy();
+  assert.ok(images.every(image => image.destroyed));
+});
+
+test('wanderer uses avatar poses, clips on the interpolated water tile and hides beneath roofs', () => {
+  const { scene, images } = fakeScene();
+  const world = { getTileAt: x => x <= 0 ? 'grass' : 'water' };
+  const manager = new NpcManager(scene, 32, world);
+  manager.replace([human, bunny]);
+  manager.update(0, 16, null, human);
+  const [sprite, shadow] = images;
+  assert.equal(images.length, 4);
+  assert.equal(sprite.texture.key, 'traveller-side-0--0');
+  assert.ok(sprite.flipX && shadow.visible);
+  const swimming = { ...human, x: 80, facing: 'right', state: 'swim' };
+  manager.replace([swimming, bunny]);
+  manager.update(16, 16, null, human);
+  assert.equal(sprite.flipX, false);
+  assert.ok(shadow.visible);
+  assert.match(sprite.texture.key, /traveller-side-1/);
+  manager.update(100, 84, null, human);
+  assert.equal(sprite.x, 80);
+  assert.deepEqual(sprite.crop, [0, 0, 16, 13]);
+  assert.equal(shadow.visible, false);
+  manager.replace([human]);
+  manager.update(200, 100, { hiddenAt: () => true }, human);
+  assert.equal(sprite.visible || shadow.visible, false);
+  assert.ok(images[2].destroyed && images[3].destroyed);
+  manager.update(300, 100, null, human);
+  assert.ok(sprite.visible && shadow.visible);
+  assert.deepEqual(sprite.crop, []);
   manager.destroy();
   assert.ok(images.every(image => image.destroyed));
 });

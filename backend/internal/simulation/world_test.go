@@ -215,7 +215,7 @@ func BenchmarkActiveWorld(b *testing.B) {
 		default:
 		}
 	}
-	b.ReportMetric(float64(len(w.actors)), "rabbits")
+	b.ReportMetric(float64(len(w.actors)), "npcs")
 }
 
 // Steady-state CPU and allocations only. World startup, SQL, network I/O and
@@ -251,5 +251,5 @@ func BenchmarkTwoHundredWorlds(b *testing.B) {
 			}
 		}
 	}
-	b.ReportMetric(float64(total), "rabbits")
+	b.ReportMetric(float64(total), "npcs")
 }

@@ -23,6 +23,7 @@ type flags uint8
 
 const (
 	solid flags = 1 << iota
+	water
 	tree
 	feature
 )
@@ -35,8 +36,31 @@ type terrain struct {
 type grid map[chunk]*terrain
 
 func (g grid) walkable(t tile) bool {
+	return g.passable(t, false)
+}
+
+func (g grid) passable(t tile, canSwim bool) bool {
 	c := g[region(t)]
-	return c != nil && c.cells[index(t)] == 0
+	if c == nil {
+		return false
+	}
+	f := c.cells[index(t)]
+	return f == 0 || (canSwim && f == water)
+}
+
+func (g grid) swimming(t tile) bool {
+	c := g[region(t)]
+	return c != nil && c.cells[index(t)]&water != 0
+}
+
+func surface(kind string) flags {
+	switch kind {
+	case "water":
+		return water
+	case "stone":
+		return solid
+	}
+	return 0
 }
 
 func (g grid) patch(cell mapstate.Cell, rev int64) {
@@ -53,10 +77,8 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		}
 	}
 	if v, ok := cell.Layers[mapstate.LayerTerrain]; ok && v != nil {
-		*f &^= solid
-		if *v == "water" || *v == "stone" {
-			*f |= solid
-		}
+		*f &^= solid | water
+		*f |= surface(*v)
 	}
 	if v, ok := cell.Layers[mapstate.LayerFeature]; ok {
 		*f &^= feature
@@ -103,9 +125,7 @@ func loadWindow(ctx context.Context, store terrainStore, game game.Game, req win
 			if b.Tree {
 				c.cells[i] |= tree
 			}
-			if b.Terrain == "water" || b.Terrain == "stone" {
-				c.cells[i] |= solid
-			}
+			c.cells[i] |= surface(b.Terrain)
 		}
 		g[p] = c
 	}
