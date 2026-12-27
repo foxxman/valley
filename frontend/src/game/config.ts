@@ -7,6 +7,7 @@ import { WorldScene } from './scenes/WorldScene';
 export type PlaySession = {
   gameId: string;
   worldSeed: number;
+  generatorVersion: number;
   playerId: string;
   login: string;
   spawn: Position;

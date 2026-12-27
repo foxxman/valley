@@ -1,3 +1,4 @@
+import { fillWater } from './water';
 import { POND_CHANCE, RIDGE_CHANCE } from '../../../const/chunk';
 import { createRng, mixSeed } from '../../../utils/rng';
 import { TileType } from '../tiles';
@@ -11,8 +12,7 @@ import type { ChunkTerrain } from './types';
 export type { ChunkTerrain } from './types';
 
 /**
- * Заполняет чанк травой, опционально озером и каменным хребтом, затем декором.
- * Озеро: неправильный 4-связный blob. Хребет: 4–10 камней + рамка осколков.
+ * Вода v1 локальна, v2 использует мировые координаты. Затем камни и декор.
  * Зона спавна остаётся чистой.
  */
 export function generateChunkTerrain(
@@ -20,6 +20,7 @@ export function generateChunkTerrain(
   chunkX: number,
   chunkY: number,
   chunkSize: number,
+  version = 1,
 ): ChunkTerrain {
   const cellCount = chunkSize * chunkSize;
   const tiles: TileType[] = new Array(cellCount).fill(TileType.Grass);
@@ -31,7 +32,10 @@ export function generateChunkTerrain(
   const spawnCx = Math.floor(chunkSize / 2);
   const spawnCy = Math.floor(chunkSize / 2);
 
-  if (rng() < POND_CHANCE) {
+  let interior: Uint8Array | undefined;
+  if (version === 2) {
+    interior = fillWater(tiles, worldSeed, chunkX * chunkSize, chunkY * chunkSize, chunkSize);
+  } else if (rng() < POND_CHANCE) {
     tryPlacePond(tiles, chunkSize, rng, isOrigin, spawnCx, spawnCy);
   }
 
@@ -43,7 +47,7 @@ export function generateChunkTerrain(
     clearSpawnPad(tiles, chunkSize, spawnCx, spawnCy);
   }
 
-  placeDecor(tiles, trees, flora, chunkSize, rng, isOrigin, spawnCx, spawnCy);
+  placeDecor(tiles, trees, flora, chunkSize, rng, isOrigin, spawnCx, spawnCy, interior);
 
   return { tiles, trees, flora };
 }

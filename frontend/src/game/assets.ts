@@ -1,6 +1,10 @@
 /** Curated textures under /public/assets/{soil,water,stones,vegetation,items}. */
 export const AssetKey = {
   Grass: 'tile-grass',
+  ShoreChannel: 'tile-shore-channel',
+  ShoreEnd: 'tile-shore-end',
+  ShorePool: 'tile-shore-pool',
+  WaterRipple: 'tile-water-ripple',
   Water: 'tile-water',
   ShoreStraight: 'tile-shore-straight',
   ShoreCorner: 'tile-shore-corner',
@@ -28,6 +32,10 @@ export type AssetKey = (typeof AssetKey)[keyof typeof AssetKey];
 
 export const ASSET_URLS: Record<AssetKey, string> = {
   [AssetKey.Grass]: '/assets/soil/grass.png',
+  [AssetKey.ShoreChannel]: '/assets/water/shore_channel.png',
+  [AssetKey.ShoreEnd]: '/assets/water/shore_end.png',
+  [AssetKey.ShorePool]: '/assets/water/shore_pool.png',
+  [AssetKey.WaterRipple]: '/assets/water/water_ripple.png',
   [AssetKey.Water]: '/assets/water/water.png',
   [AssetKey.ShoreStraight]: '/assets/water/shore_straight.png',
   [AssetKey.ShoreCorner]: '/assets/water/shore_corner.png',

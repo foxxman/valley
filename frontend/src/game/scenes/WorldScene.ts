@@ -105,7 +105,7 @@ export class WorldScene extends Phaser.Scene {
     this.tileSize = tileSize;
     registerGround(this);
     registerTrees(this);
-    this.world = new ChunkWorld(session.worldSeed, chunkSize);
+    this.world = new ChunkWorld(session.worldSeed, chunkSize, session.generatorVersion);
     this.world.loadCells(session.cells);
     this.roofs = new RoofLayer(this, this.world, tileSize);
 
@@ -632,9 +632,10 @@ export class WorldScene extends Phaser.Scene {
             }
           }
         } else {
-          drawStamp(visual.key, lx, ly, visual.angle);
+          const ripple = visual.key === AssetKey.Water && hash % 9 === 0;
+          drawStamp(ripple ? AssetKey.WaterRipple : visual.key, lx, ly, visual.angle);
           visual.extraTips?.forEach((angle) => drawStamp(INNER_TIP, lx, ly, angle));
-          if (!chunk.flora[ly * size + lx] && hash % 4 === 0) {
+          if (!chunk.flora[ly * size + lx] && hash % 16 === 0) {
             const sparkle = this.add.sprite((tx + 0.5) * this.tileSize, (ty + 0.5) * this.tileSize, GLINT + '-0')
               .setDisplaySize(this.tileSize, this.tileSize)
               .setDepth(1)

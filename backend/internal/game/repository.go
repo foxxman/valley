@@ -25,8 +25,8 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 func (r *Repository) Create(ctx context.Context, ownerID, name string, worldSeed int64) (Game, error) {
 	row := r.pool.QueryRow(ctx, `
 		WITH created AS (
-			INSERT INTO games (name, owner_id, world_seed)
-			VALUES ($1, $2::uuid, $3)
+			INSERT INTO games (name, owner_id, world_seed, generator_version)
+			VALUES ($1, $2::uuid, $3, 2)
 			RETURNING id, name, owner_id, world_seed, generator_version, created_at, updated_at
 		)
 		SELECT `+gameColumns+`

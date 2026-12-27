@@ -61,7 +61,12 @@ function waterShoreVisual({ cardinal, diagonal }: NeighborMask): TerrainVisual {
     if ((diagonal & diagonals[i]) && !(cardinal & corners[i])) tips.push(i * 90);
   }
 
-  // Keep the fallback for narrow channels and dead ends from snapshots.
+  if (cardinal === 15) return { key: AssetKey.ShorePool, angle: 0 };
+  if (cardinal === (Bit.W | Bit.E)) return { key: AssetKey.ShoreChannel, angle: 0 };
+  if (cardinal === (Bit.N | Bit.S)) return { key: AssetKey.ShoreChannel, angle: 90 };
+  const opening = [Bit.S, Bit.W, Bit.N, Bit.E].findIndex((bit) => cardinal === (15 ^ bit));
+  if (opening !== -1) return { key: AssetKey.ShoreEnd, angle: opening * 90 };
+
   const corner = corners.findIndex((pair) => (cardinal & pair) === pair);
   if (corner !== -1) {
     return { key: AssetKey.ShoreCorner, angle: corner * 90, extraTips: tips };

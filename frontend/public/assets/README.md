@@ -14,6 +14,10 @@ Organized under `public/assets/`:
 | File | Role | Base orientation (angle 0) |
 |------|------|------------------------------|
 | `soil/grass.png` | Interior plains | — |
+| `water/shore_channel.png` | Vertical channel | 16×16 |
+| `water/shore_end.png` | Dead end open south | 16×16 |
+| `water/shore_pool.png` | Isolated pool | 16×16 |
+| `water/water_ripple.png` | Open water ripple | 16×16 |
 | `water/water.png` | Pond interior | — |
 | `water/shore_straight.png` | Straight shore | grass on TOP |
 | `water/shore_corner.png` | Outer corner (land wraps water) | grass TOP-LEFT |
