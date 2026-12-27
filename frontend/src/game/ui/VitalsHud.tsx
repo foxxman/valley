@@ -1,19 +1,21 @@
 import type { Vitals } from './vitals';
 
-function Meter({
+import { StatIcon, type Stat } from './StatIcon';
+
+export function Meter({
   label,
   value,
   color,
   cap = 100,
 }: {
-  label: string;
+  label: Stat;
   value: number;
   color: string;
   cap?: number;
 }) {
   return (
     <div className="vitals-meter">
-      <span>{label}</span>
+      <StatIcon label={label} color={color} />
       <span
         className="vitals-track"
         role="meter"

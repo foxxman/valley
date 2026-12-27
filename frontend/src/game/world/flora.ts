@@ -31,3 +31,7 @@ export const FLORA_ASSET: Record<FloraKind, AssetKey> = {
   [FloraKind.Lily]: AssetKey.Lily,
   [FloraKind.Grass1]: AssetKey.GrassTuft1,
 };
+
+export function wildBerries(flora:FloraKind|null|undefined,x:number,y:number) {
+  return flora===FloraKind.Grass1 && (x+2*y)%3===0;
+}

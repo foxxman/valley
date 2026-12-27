@@ -37,8 +37,8 @@ type Rest struct {
 	Comfort int    `json:"comfort"`
 	X       int    `json:"x"`
 	Y       int    `json:"y"`
-	start   float64
-	awarded bool
+	Start   float64
+	Awarded bool
 }
 
 func (s State) Capacity() float64 {
@@ -55,7 +55,7 @@ func (s State) Capacity() float64 {
 	return 100
 }
 
-func (s *State) effort(cost, fatigue float64) {
+func (s *State) Effort(cost, fatigue float64) {
 	s.Food = max(0, s.Food-cost/100)
 	s.Fatigue = min(100, s.Fatigue+fatigue*(1-s.Bonus))
 	s.Stamina = min(s.Capacity(), max(0, s.Stamina-cost))
@@ -73,7 +73,7 @@ func (r Rest) speed() float64 {
 }
 
 // Called in small steps so crossing a threshold affects the next step.
-func (s *State) advance(dt float64, r *Rest, moving, running, water bool) {
+func (s *State) Advance(dt float64, r *Rest, moving, running, water bool) {
 	s.Remaining = max(0, s.Remaining-dt)
 	if s.Remaining == 0 {
 		s.Bonus = 0
@@ -92,10 +92,10 @@ func (s *State) advance(dt float64, r *Rest, moving, running, water bool) {
 		if s.Fatigue > rule.limit {
 			s.Fatigue = max(rule.limit, s.Fatigue-dt*r.speed())
 		}
-		if rule.sleep && !r.awarded && s.Fatigue <= 10 && r.start-s.Fatigue >= 30 && r.Comfort >= 20 {
+		if rule.sleep && !r.Awarded && s.Fatigue <= 10 && r.Start-s.Fatigue >= 30 && r.Comfort >= 20 {
 			tier := float64(r.Comfort / 20)
 			s.Bonus, s.Remaining = tier*.05, tier*300
-			r.awarded = true
+			r.Awarded = true
 		}
 	} else if moving {
 		switch {
@@ -108,7 +108,7 @@ func (s *State) advance(dt float64, r *Rest, moving, running, water bool) {
 		}
 	}
 	s.Food = max(0, s.Food-hunger*dt/60)
-	s.effort(min(s.Stamina, cost*dt), fatigue*dt/60)
+	s.Effort(min(s.Stamina, cost*dt), fatigue*dt/60)
 	if cost > 0 {
 		s.Delay = 1.5
 	}

@@ -6,6 +6,7 @@ import { WorldScene } from './scenes/WorldScene';
 
 export type PlaySession = {
   gameId: string;
+  onPerson?: (person:import('./npc/snapshot').Human)=>void;
   onVitals?: (v:import('./ui/vitals').Vitals) => void;
   onProgress?: (percent: number) => void;
   worldSeed: number;

@@ -12,20 +12,27 @@ import type { Npc, Point } from './snapshot';
 
 const SAMPLE_MS = 100;
 const facing = {
-  left: { x: -1, y: 0 }, right: { x: 1, y: 0 },
-  up: { x: 0, y: -1 }, down: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  up: { x: 0, y: -1 },
+  down: { x: 0, y: 1 },
 };
 
 class NpcView {
   private readonly sprite: Phaser.GameObjects.Image;
   private readonly rabbitShadow?: Phaser.GameObjects.Image;
+  private label?: Phaser.GameObjects.Text;
   private readonly avatar?: AvatarPose;
   private remaining = 0;
   private distance = 0;
   x: number;
   y: number;
 
-  constructor(private readonly scene: Phaser.Scene, public npc: Npc, private readonly tile: number) {
+  constructor(
+    private readonly scene: Phaser.Scene,
+    public npc: Npc,
+    private readonly tile: number,
+  ) {
     this.x = npc.x;
     this.y = npc.y;
     if (npc.kind === 'human') {
@@ -33,10 +40,17 @@ class NpcView {
       this.avatar = new AvatarPose(this.sprite, tile);
       return;
     }
-    this.sprite = scene.add.image(npc.x, npc.y, rabbitFrame(scene, npc.facing, 'sit'))
-      .setDisplaySize(tile, tile).setOrigin(0.5, 1).setVisible(false);
-    this.rabbitShadow = scene.add.image(npc.x, npc.y, SHADOW)
-      .setDisplaySize(tile * 0.625, tile * 0.1875).setAlpha(0.35).setDepth(2).setVisible(false);
+    this.sprite = scene.add
+      .image(npc.x, npc.y, rabbitFrame(scene, npc.facing, 'sit'))
+      .setDisplaySize(tile, tile)
+      .setOrigin(0.5, 1)
+      .setVisible(false);
+    this.rabbitShadow = scene.add
+      .image(npc.x, npc.y, SHADOW)
+      .setDisplaySize(tile * 0.625, tile * 0.1875)
+      .setAlpha(0.35)
+      .setDepth(2)
+      .setVisible(false);
   }
 
   receive(npc: Npc) {
@@ -57,8 +71,8 @@ class NpcView {
     const moving = this.remaining > 0;
     if (moving) {
       const dt = Math.min(this.remaining, delta);
-      const dx = (npc.x - this.x) * dt / this.remaining;
-      const dy = (npc.y - this.y) * dt / this.remaining;
+      const dx = ((npc.x - this.x) * dt) / this.remaining;
+      const dy = ((npc.y - this.y) * dt) / this.remaining;
       this.x += dx;
       this.y += dy;
       this.distance += Math.hypot(dx, dy);
@@ -70,6 +84,29 @@ class NpcView {
     sprite.setVisible(visible);
     if (npc.kind === 'human') {
       sprite.setPosition(this.x, this.y);
+      const p = npc.person;
+      if (p && this.avatar) {
+        this.avatar.mainHand = p.hand;
+        this.avatar.rest = p.rest ? { kind: p.rest, x: p.x, y: p.y } : undefined;
+        sprite.setTint([0xffffff, 0xffcabc, 0xe9e4ff, 0xffedab, 0xc8efdb, 0xc6dbff][p.color % 6]!);
+        this.label ??= this.scene.add
+          .text(0, 0, '', {
+            fontFamily: '"Pixelify Sans",monospace',
+            fontSize: '12px',
+            color: '#fff3cf',
+            backgroundColor: '#221923cc',
+            padding: { x: 3, y: 1 },
+          })
+          .setDepth(10)
+          .setOrigin(0.5, 1);
+        const seat = p.rest && !['sit', 'sleep', 'campfire'].includes(p.rest);
+        const caption =
+          p.name + (p.rest ? ' · ' + p.task : p.food < 25 ? ' · Голод' : p.fatigue >= 75 ? ' · Устал' : '');
+        if (this.label.text !== caption) this.label.setText(caption);
+        this.label
+          .setVisible(visible)
+          .setPosition(seat ? (p.x + 0.5) * tile : this.x, seat ? (p.y - 0.1) * tile : this.y - tile * 0.6);
+      }
       // Use the interpolated tile so the waterline moves in sync with the feet.
       this.avatar?.update(swimStateAt(world, this.x, this.y, tile), facing[npc.facing]);
       return visible;
@@ -88,6 +125,7 @@ class NpcView {
   }
 
   destroy() {
+    this.label?.destroy();
     this.sprite.destroy();
     this.rabbitShadow?.destroy();
   }
@@ -97,10 +135,14 @@ export class NpcManager {
   private readonly views = new Map<string, NpcView>();
   private debug?: { line: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text };
 
-  constructor(private readonly scene: Phaser.Scene, private readonly tile: number, private readonly world: ChunkWorld) {}
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly tile: number,
+    private readonly world: ChunkWorld,
+  ) {}
 
   replace(npcs: Npc[]) {
-    const present = new Set(npcs.map(npc => npc.id));
+    const present = new Set(npcs.map((npc) => npc.id));
     for (const [id, view] of this.views) {
       if (present.has(id)) continue;
       view.destroy();
@@ -120,7 +162,12 @@ export class NpcManager {
     let nearest: NpcView | undefined;
     let distance = Infinity;
     for (const view of this.views.values()) {
-      if (!view.update(time, delta, roofs, this.world) || !this.debug || !this.scene.cameras.main.worldView.contains(view.x, view.y)) continue;
+      if (
+        !view.update(time, delta, roofs, this.world) ||
+        !this.debug ||
+        !this.scene.cameras.main.worldView.contains(view.x, view.y)
+      )
+        continue;
       const d = Math.hypot(view.x - player.x, view.y - player.y);
       if (d < distance) {
         nearest = view;
@@ -141,6 +188,22 @@ export class NpcManager {
       line.lineBetween(x, y, npc.target.x, npc.target.y);
       line.strokeCircle(npc.target.x, npc.target.y, 4);
     }
+  }
+
+  nearby(x: number, y: number, roofs: RoofLayer | null) {
+    let nearest: Extract<Npc, { kind: 'human' }> | undefined;
+    let best = 2.01;
+    for (const { npc } of this.views.values()) {
+      if (npc.kind !== 'human' || !npc.person) continue;
+      const tx = Math.floor(npc.x / this.tile),
+        ty = Math.floor(npc.y / this.tile);
+      const d = Math.hypot(tx - x, ty - y);
+      if (d < best && !roofs?.hiddenAt(tx, ty)) {
+        nearest = npc;
+        best = d;
+      }
+    }
+    return nearest;
   }
 
   humanMarkers(): MinimapMarker[] {
@@ -165,10 +228,16 @@ export class NpcManager {
     }
     this.debug = {
       line: this.scene.add.graphics().setDepth(9),
-      label: this.scene.add.text(0, 0, '', {
-        fontFamily: 'monospace', fontSize: '12px', color: '#ffdc7c', backgroundColor: '#191014cc',
-        padding: { x: 5, y: 3 },
-      }).setOrigin(0.5, 1).setDepth(11),
+      label: this.scene.add
+        .text(0, 0, '', {
+          fontFamily: 'monospace',
+          fontSize: '12px',
+          color: '#ffdc7c',
+          backgroundColor: '#191014cc',
+          padding: { x: 5, y: 3 },
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(11),
     };
   }
 

@@ -83,7 +83,7 @@ type MapObserver interface {
 	MapChanged(gameID string, cell mapstate.Cell, extra []mapstate.Cell, strike bool)
 }
 
-func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession, publish mapPublisher, observers ...MapObserver) func(string, mapstate.Cell) {
+func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession, publish mapPublisher, observers ...MapObserver) func(string, mapstate.Cell, ...mapstate.Cell) {
 	h := &mapHandler{observers: observers, journal: journal, sessions: sessions, publish: publish}
 	mux.HandleFunc("GET /api/games/{id}/map", h.list)
 	mux.HandleFunc("POST /api/games/{id}/actions/gather", h.gather)
@@ -92,7 +92,7 @@ func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession,
 	mux.HandleFunc("POST /api/games/{id}/actions/loot", h.lootRubble)
 	mux.HandleFunc("POST /api/games/{id}/actions/remove-roof", h.removeRoof)
 	mux.HandleFunc("POST /api/games/{id}/actions/strike", h.strike)
-	return func(id string, cell mapstate.Cell) { h.publishCells(id, cell, nil, nil) }
+	return func(id string, cell mapstate.Cell, extra ...mapstate.Cell) { h.publishCells(id, cell, extra, nil) }
 }
 
 type mapHandler struct {

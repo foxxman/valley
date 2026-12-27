@@ -108,7 +108,7 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 		return Result{}, reserveErr
 	}
 	defer func() { finish(actionErr == nil) }()
-	if !mapstate.IsFlower(kind) {
+	if !mapstate.IsFlower(kind) && kind != "berries" {
 		return Result{}, ErrInvalidKind
 	}
 	base, _, _, _, err := s.actionCell(ctx, gameID, playerID, x, y)
@@ -128,6 +128,15 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	if !clear {
 		return Result{}, ErrBlocked
 	}
+	if kind == "berries" {
+		err = tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM map_cells WHERE game_id=$1 AND x=$2 AND y=$3 AND layer IN ('feature','floor','torch') AND value IS NOT NULL)`, gameID, x, y).Scan(&clear)
+		if err != nil {
+			return Result{}, err
+		}
+		if !clear {
+			return Result{}, ErrBlocked
+		}
+	}
 	claim, err := s.cells.ClaimFlora(ctx, tx, gameID, x, y)
 	if err != nil {
 		return Result{}, err
@@ -137,6 +146,9 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	}
 	slug := claim.Held
 	if claim.Inserted {
+		if kind == "berries" && mapstate.Berries(base.Flora, x, y) {
+			base.Flora = kind
+		}
 		if base.Flora != kind {
 			return Result{}, ErrAlreadyTaken
 		}
@@ -145,13 +157,18 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 		return Result{}, fmt.Errorf("claim flora %s %d,%d", gameID, x, y)
 	}
 
-	if err := s.bags.Grant(ctx, tx, gameID, playerID, slug, 1); err != nil {
-		if errors.Is(err, inventory.ErrBagFull) {
-			return Result{}, ErrBagFull
-		}
-		return Result{}, err
+	if kind == "berries" && slug != kind {
+		return Result{}, ErrAlreadyTaken
 	}
+	if slug != "berries" {
+		if err := s.bags.Grant(ctx, tx, gameID, playerID, slug, 1); err != nil {
+			if errors.Is(err, inventory.ErrBagFull) {
+				return Result{}, ErrBagFull
+			}
+			return Result{}, err
+		}
 
+	}
 	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err
@@ -159,6 +176,9 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	cell := clearedFlora(x, y)
 	if err := mapstate.Commit(ctx, tx, gameID, &cell); err != nil {
 		return Result{}, err
+	}
+	if slug == "berries" {
+		s.Vitals.Feed(gameID, playerID)
 	}
 	return Result{
 		Inventory: bag,
@@ -218,19 +238,7 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 		return StrikeResult{}, err
 	}
 	power := damage.Strike(equipment.Find(hand).Bonus, node.Effective...)
-	cost, fatigue := 4., .15
-	if node.Target.PresentValue == "stone" {
-		fatigue = .2
-	}
-	if power > 1 {
-		cost, fatigue = 3, .1
-		if power >= 4 {
-			cost = 2
-		}
-	}
-	if node.Target.Layer == mapstate.LayerTorch {
-		cost, fatigue = 0, 0
-	}
+	cost, fatigue := StrikeCost(node.Target.PresentValue, power)
 	finish, err := s.Vitals.Begin(gameID, playerID, cost, fatigue)
 	if err != nil {
 		return StrikeResult{}, err
@@ -272,6 +280,11 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 
 	var bag inventory.Inventory
 	if hit.Broken {
+		if mapstate.Bed(node.Target.PresentValue) {
+			if _, err = tx.Exec(ctx, "DELETE FROM bed_access WHERE game_id=$1 AND x=$2 AND y=$3", gameID, x, y); err != nil {
+				return StrikeResult{}, err
+			}
+		}
 		for _, piece := range node.Loot {
 			if err := s.bags.Grant(ctx, tx, gameID, playerID, piece.Slug, piece.Quantity); err != nil {
 				if errors.Is(err, inventory.ErrBagFull) {
@@ -323,4 +336,20 @@ func brokenNode(x, y int, target mapstate.Node) mapstate.Cell {
 		delete(layers, target.DamageLayer())
 	}
 	return mapstate.Cell{X: x, Y: y, Layers: layers}
+}
+
+func StrikeCost(kind string, power int) (float64, float64) {
+	if kind == "torch" {
+		return 0, 0
+	}
+	if power >= 4 {
+		return 2, .1
+	}
+	if power > 1 {
+		return 3, .1
+	}
+	if kind == "stone" {
+		return 4, .2
+	}
+	return 4, .15
 }

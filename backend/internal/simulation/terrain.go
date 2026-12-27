@@ -31,9 +31,14 @@ const (
 	doorway
 	vertical
 	buried
+	bloom
+	berries
+	floored
+	lit
 )
 
 type terrain struct {
+	props    map[int]string
 	revision int64
 	cells    [size * size]flags
 }
@@ -87,7 +92,23 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		return
 	}
 	f := &c.cells[index(t)]
+	if v, ok := cell.Layers[mapstate.LayerFlora]; ok {
+		*f &^= bloom | berries
+		if v != nil && mapstate.IsFlower(*v) {
+			*f |= bloom
+		}
+	}
+	if v, ok := cell.Layers[mapstate.LayerTorch]; ok {
+		*f &^= lit
+		if v != nil {
+			*f |= lit
+		}
+	}
 	if v, ok := cell.Layers[mapstate.LayerFloor]; ok {
+		*f &^= floored
+		if v != nil {
+			*f |= floored
+		}
 		*f &^= deck
 		if v != nil && *v == mapstate.Bridge {
 			*f |= deck
@@ -112,6 +133,13 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		}
 	}
 	if v, ok := cell.Layers[mapstate.LayerFeature]; ok {
+		delete(c.props, index(t))
+		if v != nil {
+			if c.props == nil {
+				c.props = map[int]string{}
+			}
+			c.props[index(t)] = *v
+		}
 		*f &^= feature | doorway | vertical
 		if v != nil {
 			switch *v {
@@ -166,6 +194,12 @@ func loadWindow(ctx context.Context, store terrainStore, game game.Game, req win
 				c.cells[i] |= tree
 			}
 			c.cells[i] |= surface(b.Terrain)
+			if mapstate.IsFlower(b.Flora) {
+				c.cells[i] |= bloom
+			}
+			if mapstate.Berries(b.Flora, p.x*size+i%size, p.y*size+i/size) {
+				c.cells[i] |= berries
+			}
 		}
 		g[p] = c
 	}

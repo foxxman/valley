@@ -40,7 +40,7 @@ func (r *Repository) FindByLogin(ctx context.Context, login string) (Player, err
 	return r.find(ctx, `
 		SELECT id::text, login, password_hash, created_at
 		FROM players
-		WHERE lower(login) = lower($1)
+		WHERE npc_game IS NULL AND lower(login) = lower($1)
 	`, login)
 }
 
@@ -48,7 +48,7 @@ func (r *Repository) FindByID(ctx context.Context, id string) (Player, error) {
 	return r.find(ctx, `
 		SELECT id::text, login, password_hash, created_at
 		FROM players
-		WHERE id = $1::uuid
+		WHERE npc_game IS NULL AND id = $1::uuid
 	`, id)
 }
 

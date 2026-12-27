@@ -1,3 +1,5 @@
+import { PersonCard } from './npc/PersonCard';
+import type { Human } from './npc/snapshot';
 import { VitalsHud } from './ui/VitalsHud';
 import type { Vitals } from './ui/vitals';
 import { Backdrop, WorldLoading } from '../app/Backdrop';
@@ -39,6 +41,8 @@ export function GamePage() {
   const navigate = useNavigate();
   const { player } = useSession();
   const hostRef = useRef<HTMLDivElement>(null);
+  const [person,setPerson] = useState<Human>();
+  const closePerson=()=>{gameRef.current?.registry.set('personOpen',false);setPerson(undefined)};
   const [vitals, setVitals] = useState<Vitals>();
   const gameRef = useRef<Phaser.Game | null>(null);
   const inventoryOpenRef = useRef(false);
@@ -203,10 +207,12 @@ export function GamePage() {
     setCraftOpen(false);
     setStorage(null);
     setPlacing(null);
+    setPerson(undefined);
     setVitals(undefined);
     setProgress(65);
     const world = mountGame(parent, {
       onProgress: setProgress,
+      onPerson:setPerson,
       onVitals: setVitals,
       gameId: game.id,
       worldSeed: game.worldSeed,
@@ -259,9 +265,12 @@ export function GamePage() {
     <div className="game-page">
       {progress < 100 && <WorldLoading progress={progress} />}
       <div ref={hostRef} className="game-host" />
-      {progress === 100 && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
+      {person && <PersonCard npc={person} close={closePerson} invite={()=>{
+        gameRef.current?.events.emit('offerHome',person.id);closePerson();
+      }}/>}
+      {progress === 100 && !person && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
         <VitalsHud v={vitals} act={kind => gameRef.current?.events.emit('restRequest',kind)} />}
-      <div className="corner-stack" inert={progress < 100 || !!storage || inventoryOpen || craftOpen || !!placing}>
+      <div className="corner-stack" inert={!!person || progress < 100 || !!storage || inventoryOpen || craftOpen || !!placing}>
         <GameSettings game={game} onRenamed={setGame}
           onOpenChange={open => gameRef.current?.registry.set(settingsOpen, open)} />
         <button type="button" className="game-exit" onClick={() => navigate('/lobby')}>
