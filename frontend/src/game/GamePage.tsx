@@ -1,3 +1,4 @@
+import { Backdrop, WorldLoading } from '../app/Backdrop';
 import type Phaser from 'phaser';
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -46,6 +47,7 @@ export function GamePage() {
   const closeCraftRef = useRef<() => void>(() => {});
   const [game, setGame] = useState<Game | null>(null);
   const [error, setError] = useState('');
+  const [progress, setProgress] = useState(10);
   const [loading, setLoading] = useState(true);
   const [storage, setStorage] = useState<{target: Position; nearby: Position[]} | null>(null);
   const [placing, setPlacing] = useState<InventorySlot | null>(null);
@@ -109,6 +111,7 @@ export function GamePage() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setProgress(10);
     findGame(gameId).then((result) => {
       if (cancelled) {
         return;
@@ -120,6 +123,7 @@ export function GamePage() {
         setGame(null);
         setError('Версия мира не поддерживается. Обновите клиент игры.');
       } else {
+        setProgress(30);
         setGame(result.data);
         setError('');
         if (player?.id === result.data.owner.id) {
@@ -166,6 +170,7 @@ export function GamePage() {
         setJournal({ gameId, status: 'error', message: position.message });
         return;
       }
+      setProgress(50);
       const result = await loadMap(gameId, centerOf(position.data));
       if (cancelled) {
         return;
@@ -199,7 +204,9 @@ export function GamePage() {
     setCraftOpen(false);
     setStorage(null);
     setPlacing(null);
+    setProgress(65);
     const world = mountGame(parent, {
+      onProgress: setProgress,
       gameId: game.id,
       worldSeed: game.worldSeed,
       generatorVersion: game.generatorVersion,
@@ -230,16 +237,13 @@ export function GamePage() {
   }, [inventory, game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn, mapRevision]);
 
   if (loading || (game && !mapCells && !mapError)) {
-    return (
-      <main className="screen">
-        <p>Загрузка игры…</p>
-      </main>
-    );
+    return <WorldLoading progress={progress} />;
   }
 
   if (error || mapError || !game || !player) {
     return (
       <main className="screen">
+        <Backdrop />
         <section className="panel">
           <p className="form-error" role="alert">
             {error || mapError || 'Игра не найдена'}
@@ -254,6 +258,7 @@ export function GamePage() {
 
   return (
     <div className="game-page">
+      {progress < 100 && <WorldLoading progress={progress} />}
       <div ref={hostRef} className="game-host" />
       <div className="corner-stack">
         <GameSettings

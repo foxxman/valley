@@ -6,6 +6,7 @@ import { WorldScene } from './scenes/WorldScene';
 
 export type PlaySession = {
   gameId: string;
+  onProgress?: (percent: number) => void;
   worldSeed: number;
   generatorVersion: number;
   playerId: string;

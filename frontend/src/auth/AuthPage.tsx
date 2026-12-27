@@ -1,3 +1,4 @@
+import { Backdrop } from '../app/Backdrop';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { login, register } from './api';
@@ -5,11 +6,6 @@ import { passwordsMatch } from './passwords';
 import { useSession } from './session';
 
 type Mode = 'login' | 'register';
-
-const title: Record<Mode, string> = {
-  login: 'Вход',
-  register: 'Регистрация',
-};
 
 const submitLabel: Record<Mode, string> = {
   login: 'Войти',
@@ -57,8 +53,9 @@ export function AuthPage() {
 
   return (
     <main className="screen">
+      <Backdrop />
       <form className="panel" onSubmit={onSubmit}>
-        <h1>{title[mode]}</h1>
+        <h1 className="brand">Долина</h1>
         <div className="mode-switch" role="group" aria-label="Режим">
           <button
             type="button"

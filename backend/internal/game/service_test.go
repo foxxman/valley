@@ -154,3 +154,11 @@ func (f *fakeStore) UpdateName(_ context.Context, id, name string) (Game, error)
 	f.byID[id] = found
 	return found, nil
 }
+
+func (f *fakeStore) DeleteOwned(_ context.Context, id, owner string) error {
+	if item, ok := f.byID[id]; !ok || item.OwnerID != owner {
+		return ErrNotFound
+	}
+	delete(f.byID, id)
+	return nil
+}

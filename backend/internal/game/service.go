@@ -7,6 +7,7 @@ type Store interface {
 	FindByID(ctx context.Context, id string) (Game, error)
 	ListByOwner(ctx context.Context, ownerID string) ([]Game, error)
 	UpdateName(ctx context.Context, id, name string) (Game, error)
+	DeleteOwned(ctx context.Context, id, ownerID string) error
 }
 
 type Service struct {
@@ -71,4 +72,15 @@ func (s *Service) Rename(ctx context.Context, actorID, gameID, name string) (Gam
 		return Game{}, ErrForbidden
 	}
 	return s.store.UpdateName(ctx, gameID, normalized)
+}
+
+func (s *Service) Delete(ctx context.Context, actorID, gameID string) error {
+	found, err := s.Find(ctx, gameID)
+	if err != nil {
+		return err
+	}
+	if found.OwnerID != actorID {
+		return ErrForbidden
+	}
+	return s.store.DeleteOwned(ctx, found.ID, actorID)
 }

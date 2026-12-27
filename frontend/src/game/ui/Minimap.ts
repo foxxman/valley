@@ -66,8 +66,8 @@ export class Minimap {
     this.graphics = scene.add.graphics().setScrollFactor(0).setDepth(depth);
     this.coords = scene.add
       .text(0, 0, '', {
-        fontFamily: 'monospace',
-        fontSize: '12px',
+        fontFamily: '"Pixelify Sans", monospace',
+        fontSize: '14px',
         color: '#ffffff',
         backgroundColor: '#00000088',
         padding: { x: 4, y: 2 },

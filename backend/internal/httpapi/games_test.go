@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"game/backend/internal/db"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -255,5 +257,64 @@ var _ AuthService = (*fakeAuth)(nil)
 func TestGameBodyPreservesGeneratorVersion(t *testing.T) {
 	if got := toGameBody(game.Game{GeneratorVersion: 2}); got.GeneratorVersion != 2 {
 		t.Fatalf("lost version: %+v", got)
+	}
+}
+
+func (f *fakeGames) Delete(_ context.Context, actorID, gameID string) error {
+	f.gotActor, f.gotID = actorID, gameID
+	return nil
+}
+func TestDeleteOwnedWorld(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	sessions := tokenSessions{byToken: map[string]player.Player{}}
+	for _, token := range []string{"builder", "helper"} {
+		var p player.Player
+		err := pool.QueryRow(ctx, `INSERT INTO players(login,password_hash) VALUES('sync_'||substr(gen_random_uuid()::text,1,8),'test') RETURNING id::text,login`).Scan(&p.ID, &p.Login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Exec(context.Background(), `DELETE FROM players WHERE id=$1`, p.ID)
+		sessions.byToken[token] = p
+	}
+	owner := sessions.byToken["builder"].ID
+	var id string
+	if err := pool.QueryRow(ctx, `INSERT INTO games(name,owner_id,world_seed) VALUES('Sync',$1,1) RETURNING id::text`, owner).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO map_cells(game_id,x,y,layer,value) VALUES ($1,8,7,'feature','wood-wall')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO inventory_slots(game_id,player_id,slot_index,item_id,quantity)
+ SELECT $1,$2,0,id,2 FROM items WHERE slug='roof-tile'`, id, owner); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	RegisterGames(mux, game.NewService(game.NewRepository(pool)), sessions)
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"", 401}, {"helper", 403}, {"builder", 204}, {"builder", 404}} {
+		resp := request(t, mux, http.MethodDelete, "/api/games/"+id, "", map[string]string{accessCookie: tc.token})
+		if resp.Code != tc.want {
+			t.Fatalf("%q: %d %s", tc.token, resp.Code, resp.Body.String())
+		}
+	}
+	var remaining bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM map_cells WHERE game_id=$1 UNION ALL SELECT FROM inventory_slots WHERE game_id=$1)", id).Scan(&remaining); err != nil || remaining {
+		t.Fatalf("remaining=%t err=%v", remaining, err)
 	}
 }

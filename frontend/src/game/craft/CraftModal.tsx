@@ -4,7 +4,7 @@ import type { InventoryView } from '../inventory/InventoryModal';
 import type { Inventory } from '../inventory/types';
 import { Tooltip } from '../ui/Tooltip';
 import type { Position } from '../map/position';
-import { visibleRecipes } from './availability';
+import { categoryOf, visibleRecipes } from './availability';
 import { craftKey } from './keyboard';
 import { craftRecipe } from './api';
 import { craftBlock } from './fit';
@@ -12,9 +12,7 @@ import { craftBlockMessage } from './messages';
 import type { Recipe } from './types';
 
 export type RecipeView =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; recipes: Recipe[] };
+  { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; recipes: Recipe[] };
 
 type CraftModalProps = {
   gameId: string;
@@ -26,16 +24,32 @@ type CraftModalProps = {
   onRefreshInventory: () => void;
 };
 
-export function CraftModal({ gameId, station, recipes, inventory, onClose, onInventory, onRefreshInventory }: CraftModalProps) {
+export function CraftModal({
+  gameId,
+  station,
+  recipes,
+  inventory,
+  onClose,
+  onInventory,
+  onRefreshInventory,
+}: CraftModalProps) {
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [serverError, setServerError] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const readyRecipes = recipes.status === 'ready' ? visibleRecipes(recipes.recipes, !!station) : [];
+  const [filter, setFilter] = useState('Все');
+  const available = recipes.status === 'ready' ? visibleRecipes(recipes.recipes, !!station) : [];
+  const categories = ['Все', ...new Set(available.map(categoryOf))];
+  const category = categories.includes(filter) ? filter : 'Все';
+  const readyRecipes = available.filter((recipe) => category === 'Все' || categoryOf(recipe) === category);
   const selected = readyRecipes.find((recipe) => recipe.slug === selectedSlug) ?? readyRecipes[0] ?? null;
   const bag = inventory.status === 'ready' ? inventory.inventory : null;
+  const counts = new Map<string, number>();
+  for (const { item, quantity } of bag?.slots ?? []) {
+    counts.set(item.slug, (counts.get(item.slug) ?? 0) + quantity);
+  }
   const block = bag && selected ? craftBlock(bag, selected) : null;
   const disabled = busy || !selected || !bag || block !== null;
   const error =
@@ -51,6 +65,12 @@ export function CraftModal({ gameId, station, recipes, inventory, onClose, onInv
   useEffect(() => {
     function handle(event: KeyboardEvent) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (
+        (event.code === 'Enter' || event.code === 'NumpadEnter') &&
+        event.target instanceof window.HTMLElement &&
+        event.target.closest('.categories, .craft-close')
+      )
+        return;
       const index = selected ? readyRecipes.indexOf(selected) : -1;
       const action = craftKey(event.code, event.repeat, index, readyRecipes.length);
       if (action === null) return;
@@ -98,6 +118,30 @@ export function CraftModal({ gameId, station, recipes, inventory, onClose, onInv
         onMouseDown={(event) => event.stopPropagation()}
       >
         <h2 id="craft-title">{station ? 'Крафт · Верстак' : 'Крафт'}</h2>
+        {categories.length > 1 && (
+          <div className="categories" role="group" aria-label="Категории">
+            {categories.map((name) => (
+              <button
+                key={name}
+                aria-pressed={name === category}
+                onClick={() => {
+                  setFilter(name);
+                  setSelectedSlug(null);
+                  setServerError('');
+                  if (listRef.current) {
+                    listRef.current.scrollTop = 0;
+                    listRef.current.focus({ preventScroll: true });
+                  }
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        {recipes.status === 'ready' && (
+          <small>{readyRecipes.length ? 'Ресурсы в рюкзаке / нужно' : 'Нет доступных рецептов'}</small>
+        )}
         {recipes.status === 'loading' ? <p>Загрузка рецептов…</p> : null}
         {recipes.status === 'error' ? (
           <p className="form-error" role="alert">
@@ -105,7 +149,7 @@ export function CraftModal({ gameId, station, recipes, inventory, onClose, onInv
           </p>
         ) : null}
         {recipes.status === 'ready' ? (
-          <div ref={listRef} className="craft-list" role="listbox" aria-label="Рецепты">
+          <div ref={listRef} tabIndex={-1} className="craft-list" role="listbox" aria-label="Рецепты">
             {readyRecipes.map((recipe) => (
               <button
                 key={recipe.slug}
@@ -117,17 +161,25 @@ export function CraftModal({ gameId, station, recipes, inventory, onClose, onInv
               >
                 <span className="craft-ingredients">
                   {recipe.ingredients.map((ingredient) => {
+                    const count = bag ? (counts.get(ingredient.slug) ?? 0) : null;
                     const icon = itemIconUrl(ingredient.iconKey);
                     return (
                       <span key={ingredient.slug} className="craft-ingredient">
                         {icon ? <img src={icon} alt="" draggable={false} /> : null}
                         <span>{ingredient.name}</span>
-                        <span className="craft-qty">× {ingredient.quantity}</span>
+                        <span
+                          className="craft-qty"
+                          data-short={count !== null && count < ingredient.quantity}
+                        >
+                          {count ?? '—'} / {ingredient.quantity}
+                        </span>
                       </span>
                     );
                   })}
                 </span>
-                <span className="craft-name">{recipe.result.name}
+                <span className="craft-name">
+                  {recipe.result.name}
+                  {recipe.result.quantity > 1 && ` × ${recipe.result.quantity}`}
                   {recipe.requiredStation && <small>Только на верстаке</small>}
                 </span>
                 <Tooltip label={recipe.result.name}>
@@ -138,9 +190,19 @@ export function CraftModal({ gameId, station, recipes, inventory, onClose, onInv
           </div>
         ) : null}
         <div className="craft-footer">
-          <button type="button" className="craft-create" disabled={disabled} onClick={() => void createSelected()}>
-            Создать · Enter
-          </button>
+          <div className="actions">
+            <button
+              type="button"
+              className="craft-create"
+              disabled={disabled}
+              onClick={() => void createSelected()}
+            >
+              Создать · Enter
+            </button>
+            <button className="craft-close secondary" onClick={onClose}>
+              Закрыть
+            </button>
+          </div>
           {error ? (
             <p className="form-error" role="alert">
               {error}
