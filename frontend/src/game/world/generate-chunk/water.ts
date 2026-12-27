@@ -2,7 +2,7 @@ import { TileType } from '../tiles';
 
 // Mirrored in worldgen/v2.go. Integer lattice samples and dyadic
 // interpolation keep threshold decisions identical on both runtimes.
-function sample(seed: number, x: number, y: number): number {
+export function sample(seed: number, x: number, y: number): number {
   let h = seed ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77);
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
   h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
@@ -13,7 +13,7 @@ function fade(t: number): number {
   return Math.round(t * t * (3 - 2 * t) * 1024);
 }
 
-function noise(seed: number, x: number, y: number, size: number): number {
+export function noise(seed: number, x: number, y: number, size: number): number {
   const i = Math.floor(x / size);
   const j = Math.floor(y / size);
   const u = fade(x / size - i);

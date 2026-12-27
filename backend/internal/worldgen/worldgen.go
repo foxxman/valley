@@ -15,7 +15,9 @@ type Cell struct {
 // must be dispatched by version so old games never change under their journals.
 func At(version int, seed int64, x, y int) (Cell, error) {
 	generate := generateV1
-	if version == 2 {
+	if version == 3 {
+		generate = generateV3
+	} else if version == 2 {
 		generate = generateV2
 	} else if version != 1 {
 		return Cell{}, fmt.Errorf("unsupported world generator version %d", version)

@@ -8,7 +8,7 @@ import { fillWater } from '../src/game/world/generate-chunk/water';
 import { resolveTerrainVisual } from '../src/game/world/terrainVisual';
 import { TileType } from '../src/game/world/tiles';
 
-for (const version of [1, 2]) test(`world v${version} matches shared Go/TS fixtures`, () => {
+for (const version of [1, 2, 3]) test(`world v${version} matches shared Go/TS fixtures`, () => {
   const fixtures = JSON.parse(readFileSync(`../backend/internal/worldgen/testdata/v${version}.json`, 'utf8'));
   for (const { seed, cx, cy, sha256 } of fixtures) {
     const { tiles, trees, flora } = generateChunkTerrain(seed, cx, cy, 16, version);

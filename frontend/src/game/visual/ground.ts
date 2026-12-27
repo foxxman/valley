@@ -63,8 +63,40 @@ const boulders = [
     ' odmmddddoddddos',
     '  oodddoooddoos',
     '   soooossooss',
+  ], [
+    '         ooo',
+    '      ooohhlo',
+    '     ohhlllmo',
+    '    ohlllllmmo',
+    '  oohllmmmmdmo',
+    ' ohllllmoodddo',
+    'ohlllmmoohhmmo',
+    'olllmmoohlllmo',
+    'olmmmoohllmmmdo',
+    'ommmoolllmmdddo',
+    'omdooommmmddddo',
+    ' odddommdddddos',
+    '  oooddddoooss',
+    '    ooooosss',
+  ], [
+    '',
+    '   ooooooo',
+    '  ohhhhhllooo',
+    ' ohlllllllhlmo',
+    ' olllllmmllmmo',
+    ' ollmmmdmmmmmdo',
+    ' ommddooooddddo',
+    '  ooohhlllmooo',
+    ' oohllllllmmdo',
+    'ohlllmmmmlmmmdo',
+    'ollmmmmmddddddo',
+    'ommmmmddooooodo',
+    ' odddddoosssoo',
+    '  ooooosss',
   ],
 ];
+
+export const ROCK_VARIANTS = boulders.length;
 
 export function registerGround(scene: Phaser.Scene): void {
   for (let tone = 0; tone < GRASS_TONES; tone++) {
