@@ -202,6 +202,7 @@ export function GamePage() {
     const world = mountGame(parent, {
       gameId: game.id,
       worldSeed: game.worldSeed,
+      generatorVersion: game.generatorVersion,
       playerId: player.id,
       login: player.login,
       spawn,

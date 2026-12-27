@@ -1,6 +1,6 @@
 import { blocksMovement, isDoor, isWall } from './features';
 import { contains, type Center } from '../map/window';
-import { supportsGenerator, GENERATOR_VERSION } from './version';
+import { supportsGenerator } from './version';
 import type { MapCell, MapLayers } from '../map/types';
 import { generateChunkTerrain } from './generate-chunk';
 import { FloraKind } from './flora';
@@ -97,16 +97,14 @@ export class ChunkWorld {
 
   private bounds?: { left: number; top: number; right: number; bottom: number };
 
-  constructor(seed: number, chunkSize: number = DEFAULT_CHUNK_SIZE) {
+  constructor(seed: number, chunkSize: number = DEFAULT_CHUNK_SIZE, readonly generatorVersion = 1) {
+    if (!supportsGenerator(generatorVersion)) throw new Error('Unsupported world generator');
     this.seed = seed;
     this.chunkSize = chunkSize;
   }
 
   static fromSnapshot(snapshot: WorldSnapshot): ChunkWorld {
-    if (snapshot.generatorVersion !== undefined && !supportsGenerator(snapshot.generatorVersion)) {
-      throw new Error('Unsupported world generator');
-    }
-    const world = new ChunkWorld(snapshot.seed, snapshot.chunkSize);
+    const world = new ChunkWorld(snapshot.seed, snapshot.chunkSize, snapshot.generatorVersion);
     for (const chunk of snapshot.chunks) {
       const key = chunkKey(chunk.cx, chunk.cy);
       world.pinnedChunks.add(key);
@@ -125,7 +123,7 @@ export class ChunkWorld {
   toSnapshot(): WorldSnapshot {
     return {
       seed: this.seed,
-      generatorVersion: GENERATOR_VERSION,
+      generatorVersion: this.generatorVersion,
       chunkSize: this.chunkSize,
       chunks: [...this.chunks.values()].map((chunk) => ({
         cx: chunk.cx,
@@ -302,7 +300,7 @@ export class ChunkWorld {
       return { chunk: existing, created: false };
     }
 
-    const terrain = generateChunkTerrain(this.seed, cx, cy, this.chunkSize);
+    const terrain = generateChunkTerrain(this.seed, cx, cy, this.chunkSize, this.generatorVersion);
     const chunk: ChunkData = {
       cx,
       cy,

@@ -44,6 +44,7 @@ export function placeDecor(
   isOrigin: boolean,
   spawnCx: number,
   spawnCy: number,
+  interior?: Uint8Array,
 ): void {
   for (let y = 0; y < chunkSize; y += 1) {
     for (let x = 0; x < chunkSize; x += 1) {
@@ -51,7 +52,9 @@ export function placeDecor(
       const tile = tiles[i];
 
       if (tile === TileType.Water) {
-        if (isInteriorWater(tiles, chunkSize, x, y) && rng() < LILY_CHANCE) {
+        if (interior) {
+          if (interior[i] && rng() < 0.012) flora[i] = LILY_KINDS[0]!;
+        } else if (isInteriorWater(tiles, chunkSize, x, y) && rng() < LILY_CHANCE) {
           flora[i] = pickOne(rng, LILY_KINDS);
         }
         continue;

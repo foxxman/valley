@@ -2,36 +2,41 @@ package worldgen
 
 // Keep the sequence of draws identical to frontend/src/game/world/generate-chunk.
 // Even a decoration with only one possible sprite consumes a pickOne draw.
-type generatorV1 struct {
+type generator struct {
 	state  uint32
 	origin bool
 	cells  [ChunkSize * ChunkSize]Cell
 }
 
-func generateV1(seed uint32, cx, cy int) [ChunkSize * ChunkSize]Cell {
+func newGenerator(seed uint32, cx, cy int) generator {
 	x, y := uint32(cx), uint32(cy)
 	h := (seed^x)*0x9e3779b1 + y
 	h = (h^y)*0x85ebca6b + x
-	g := generatorV1{state: h, origin: cx == 0 && cy == 0}
+	g := generator{state: h, origin: cx == 0 && cy == 0}
 	for i := range g.cells {
 		g.cells[i].Terrain = "grass"
 	}
+	return g
+}
+
+func generateV1(seed uint32, cx, cy int) [ChunkSize * ChunkSize]Cell {
+	g := newGenerator(seed, cx, cy)
 	if g.draw() < 0.4 {
 		g.pond()
 	}
 	if g.draw() < 0.5 {
 		g.ridge()
 	}
-	g.decorate()
+	g.decorate(nil)
 	return g.cells
 }
 
-func (g *generatorV1) draw() float64 {
+func (g *generator) draw() float64 {
 	g.state = g.state*1664525 + 1013904223
 	return float64(g.state) / 4294967296
 }
 
-func (g *generatorV1) pick(n int) int {
+func (g *generator) pick(n int) int {
 	return int(g.draw() * float64(n))
 }
 
@@ -39,7 +44,7 @@ type point struct{ x, y int }
 
 func (p point) index() int { return p.y*ChunkSize + p.x }
 
-func (g *generatorV1) spawn(p point, radius int) bool {
+func (g *generator) spawn(p point, radius int) bool {
 	const center = ChunkSize / 2
 	return g.origin && p.x >= center-radius && p.x <= center+radius &&
 		p.y >= center-radius && p.y <= center+radius
@@ -47,7 +52,7 @@ func (g *generatorV1) spawn(p point, radius int) bool {
 
 // Both features grow in insertion order. Removing a blocked frontier point
 // must preserve the order because the next draw selects by index.
-func (g *generatorV1) grow(target, inset, spawnRadius int) []point {
+func (g *generator) grow(target, inset, spawnRadius int) []point {
 	var used [ChunkSize * ChunkSize]bool
 	available := func(p point) bool {
 		return p.x >= inset && p.y >= inset && p.x < ChunkSize-inset && p.y < ChunkSize-inset &&
@@ -83,7 +88,7 @@ func (g *generatorV1) grow(target, inset, spawnRadius int) []point {
 	return points
 }
 
-func (g *generatorV1) pond() {
+func (g *generator) pond() {
 	target := 8 + g.pick(21)
 	for range 8 {
 		points := g.grow(target, 1, 2)
@@ -118,7 +123,7 @@ func (g *generatorV1) pond() {
 	}
 }
 
-func (g *generatorV1) ridge() {
+func (g *generator) ridge() {
 	border := 1
 	if g.draw() < 0.5 {
 		border = 2
@@ -146,13 +151,17 @@ func (g *generatorV1) ridge() {
 	}
 }
 
-func (g *generatorV1) decorate() {
+func (g *generator) decorate(interior *[ChunkSize * ChunkSize]bool) {
 	const chance = 0.075
 	for i := range g.cells {
 		cell := &g.cells[i]
 		switch cell.Terrain {
 		case "water":
-			if g.cells[i-1].Terrain == "water" && g.cells[i+1].Terrain == "water" &&
+			if interior != nil {
+				if interior[i] && g.draw() < 0.012 {
+					cell.Flora = "lily"
+				}
+			} else if g.cells[i-1].Terrain == "water" && g.cells[i+1].Terrain == "water" &&
 				g.cells[i-ChunkSize].Terrain == "water" && g.cells[i+ChunkSize].Terrain == "water" && g.draw() < 0.18 {
 				g.draw()
 				cell.Flora = "lily"

@@ -11,6 +11,10 @@ export const SWIM_VISIBLE_RATIO = 0.8;
 
 /** Визуалы воды, где фигурка обрезается снизу (не прямой берег). */
 const SWIM_CLIP_VISUALS: ReadonlySet<AssetKey> = new Set([
+  AssetKey.ShoreChannel,
+  AssetKey.ShoreEnd,
+  AssetKey.ShorePool,
+  AssetKey.WaterRipple,
   AssetKey.Water,
   AssetKey.ShoreCorner,
   AssetKey.ShoreCornerInner,

@@ -10,7 +10,7 @@ test('v1 snapshots remain readable and unknown versions are rejected', () => {
   assert.equal(snapshot.generatorVersion, 1);
   delete snapshot.generatorVersion;
   assert.deepEqual(ChunkWorld.fromSnapshot(snapshot).toSnapshot(), original.toSnapshot());
-  assert.throws(() => ChunkWorld.fromSnapshot({ ...snapshot, generatorVersion: 2 }));
+  assert.throws(() => ChunkWorld.fromSnapshot({ ...snapshot, generatorVersion: 3 }));
   assert.equal(supportsGenerator(undefined), false);
   assert.equal(supportsGenerator('1'), false);
 });
