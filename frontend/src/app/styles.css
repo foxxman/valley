@@ -19,7 +19,9 @@ html, body, #app {
 button, input, select { font: inherit; }
 button { touch-action: manipulation; }
 button:disabled { opacity: .58; cursor: default; }
-:focus-visible { outline: 3px solid #185458; outline-offset: 2px; }
+button:focus { outline: none; }
+button:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible:not(button) { outline: 3px solid #185458; outline-offset: 2px; }
 
 .screen, .modal-backdrop {
   position: fixed;
@@ -417,7 +419,6 @@ input:focus { border-color: var(--green); }
 
 .craft-qty { white-space: nowrap; font-weight: bold; }
 .craft-row { flex-shrink: 0; }
-.craft-row:focus-visible { outline-offset: -4px; }
 .craft-ingredient img { width: 24px; height: 24px; }
 .categories button { font-size: 16px; padding-inline: 7px; }
 .panel button:disabled, .placement-hud button:disabled { cursor: default; }
