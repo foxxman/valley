@@ -169,3 +169,13 @@ test('black human markers follow interpolated tiles, exclude rabbits and disappe
   assert.deepEqual(manager.humanMarkers(), []);
   manager.destroy();
 });
+
+test('persistent people expose a validated profile for both roles', () => {
+  const person = {name:'Яр', task:'Спит', color:2, hand:'', rest:'sleep', x:-1, y:3, hasHome:false,
+    health:100, stamina:80, max:90, fatigue:42, food:70, wood:0, stone:0};
+  for (const behavior of ['resident','wanderer']) {
+    const read = (patch = {}) => readNpcSnapshot({tick:1,npcs:[{...human,behavior,person:{...person,...patch}}]});
+    assert.ok(read());
+    for(const bad of [{food:101},{stamina:-1},{wood:0.5},{task:null},{x:NaN}]) assert.equal(read(bad), null);
+  }
+});

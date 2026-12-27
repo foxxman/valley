@@ -41,6 +41,7 @@ type terrainStore interface {
 }
 
 type Manager struct {
+	People  *People
 	Vitals  *vitals.Service
 	Door    doorHandler
 	mu      sync.Mutex
@@ -75,6 +76,7 @@ type session struct {
 	players        map[string]observer
 	changes        []change
 	reset          bool
+	requests       []interaction
 }
 
 func (m *Manager) Join(g game.Game, c *realtime.Client, x, y float64) {
@@ -219,6 +221,10 @@ type metrics struct{ chunks, npcs, slow int }
 
 func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) metrics {
 	w := newWorld(s.game)
+	w.startPeople(ctx, m.People)
+	if w.population != nil {
+		defer w.population.close()
+	}
 	var stats metrics
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
@@ -276,6 +282,8 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 			start := time.Now()
 			m.mu.Lock()
 			players := maps.Clone(s.players)
+			requests := s.requests
+			s.requests = nil
 			edits, reset := s.changes, s.reset
 			s.changes, s.reset = nil, false
 			m.mu.Unlock()
@@ -283,6 +291,12 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 				return stats
 			}
 			now := base + start.Sub(s.started)
+			if w.population != nil {
+				w.population.drain(now)
+				for _, req := range requests {
+					w.interact(req, players, now)
+				}
+			}
 			request := w.advance(now, players, edits, reset, ready)
 			if m.Vitals != nil {
 				for _, p := range players {

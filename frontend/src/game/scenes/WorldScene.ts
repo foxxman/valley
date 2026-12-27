@@ -26,7 +26,7 @@ import { RemoteAvatar } from '../entities/RemoteAvatar';
 import { openGameChannel, type GameChannel, type RemotePlayer } from '../net/channel';
 import { Minimap, minimapChunkRadius, type MinimapMarker } from '../ui/Minimap';
 import { ChunkWorld } from '../world/chunkWorld';
-import { FLORA_ASSET } from '../world/flora';
+import { wildBerries, FLORA_ASSET } from '../world/flora';
 import { actionTarget, buildingName, dismantleTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
 import { resolveTerrainVisual } from '../world/terrainVisual';
 import { GLINT, grassKey, INNER_TIP, registerGround, ROCK_VARIANTS, rockKey, shardKey } from '../visual/ground';
@@ -179,6 +179,7 @@ export class WorldScene extends Phaser.Scene {
     this.atmosphere = new Atmosphere(this, world, tileSize);
     this.npcs = new NpcManager(this, tileSize, world);
     this.channel = openGameChannel({
+      onHousing: msg=>this.showNotice(msg),
       onVitals: v => {
         if (!this.alive) return;
         this.registry.set('vitals',v);
@@ -218,12 +219,15 @@ export class WorldScene extends Phaser.Scene {
       this.channel.move(x,y);
       this.channel.rest(kind);
     };
+    const offerHome=(id:string)=>this.channel?.housing('invite',id);
+    this.game.events.on('offerHome',offerHome);
     this.game.events.on('restRequest',restRequest);
     const onKey = (event: KeyboardEvent) => {
       if (!isTextEntry(document.activeElement)) shortcuts.keydown(event);
     };
     window.addEventListener('keydown', onKey);
     const cleanup = () => {
+      this.game.events.off('offerHome',offerHome);
       this.game.events.off('restRequest',restRequest);
       window.removeEventListener('keydown', onKey);
       this.events.off(Phaser.Scenes.Events.RENDER, followPlacement);
@@ -347,13 +351,24 @@ export class WorldScene extends Phaser.Scene {
     const roofPlan = tile && count ? this.roofs?.confirmationAt(tile.x, tile.y) : undefined;
     const progress = this.removal.update(time, !!this.roofKey?.isDown, count && !this.gatherBusy ? tile : null, roofPlan);
     if (use?.kind === 'torch') dismantle = null;
-    const hint = resting ? 'E — встать' : restSpot(use?.kind) ? 'E — отдыхать · X — разобрать' : use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
+    const human=tile?this.npcs?.nearby(tile.x,tile.y,this.roofs):undefined;
+    const bed=use && ['bed','soft-bed','royal-bed'].includes(use.kind);
+    const hint = human&&!use?'E — поговорить · '+human.person?.name : bed?'E — спать · B — доступ · X — разобрать':use?.kind==='berries'?'E — съесть ягоды':resting ? 'E — встать' : restSpot(use?.kind) ? 'E — отдыхать · X — разобрать' : use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : '';
     const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
-    this.dismantleHint?.setText(count ? hint + '\n' + roofHint + ' (+' + count + ' шт.)' : hint);
+    const hints = [hint, human && use && 'T — поговорить', count && roofHint + ' (+' + count + ' шт.)'].filter(Boolean);
+    this.dismantleHint?.setVisible(hints.length > 0).setText(hints.join('\n'));
     this.paintHighlight(loot ? use : dismantle ?? use);
     const action = this.shortcuts?.takeAction();
     if (resting) {
       if (action === 'use') this.channel?.rest('wake');
+      return;
+    }
+    if (action==='bed'&&bed&&use){this.channel?.housing('toggle',undefined,use.x,use.y);return}
+    if (human&&(action==='talk'||action==='use'&&!use)){
+      const session=this.registry.get(playSessionKey) as PlaySession;
+      this.registry.set('personOpen',true);
+      this.channel?.housing('talk',human.id);
+      session.onPerson?.(human);
       return;
     }
     if (action === 'sit' || action === 'sleep') {
@@ -378,7 +393,7 @@ export class WorldScene extends Phaser.Scene {
         return {action: ActionKind.Strike, x, y, kind: 'torch'};
     }
     return actionTarget(
-      (x, y) => this.world?.floraAt(x, y) ?? null,
+      (x, y) => this.world?.floorAt(x, y) ? null : this.world?.floraAt(x, y) ?? null,
       (x, y) => this.world?.hasTreeAt(x, y) ?? false,
       (x, y) => this.world?.getTileAt(x, y) ?? TileType.Grass,
       Math.floor(this.player.sprite.x / this.tileSize),
@@ -444,7 +459,7 @@ export class WorldScene extends Phaser.Scene {
       if (!this.alive) return;
       if (!result.ok) {
         if (result.code === 'unknown' || result.code === 'roof_changed') refresh();
-        if (target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
+        if (target.kind === 'berries' || target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
           this.showNotice(target.action === ActionKind.RemoveRoof && result.code === 'bag_full'
             ? 'Освободите место для всей черепицы' : result.message, true);
         }
@@ -459,6 +474,7 @@ export class WorldScene extends Phaser.Scene {
         });
       }
       this.applyMapCells(result.data.cell, result.data.cells);
+      if (target.kind==='berries') this.showNotice('Ягоды · до +25 сытости');
       if (target.action === ActionKind.RemoveRoof) {
         this.showNotice('Крыша снята · +' + (1 + (result.data.cells?.length ?? 0)) + ' шт. черепицы');
       }
@@ -723,7 +739,8 @@ export class WorldScene extends Phaser.Scene {
           visuals.push(...this.treeLayer.place(this, tx, ty, this.tileSize, hash));
         } else if (!floor) {
           const floraKind = chunk.flora[ly * size + lx];
-          if (floraKind) {
+          if (wildBerries(floraKind,tx,ty)) drawStamp(AssetKey.Berries, lx, ly, 0);
+          else if (floraKind) {
             drawStamp(FLORA_ASSET[floraKind], lx, ly, 0);
           }
         }

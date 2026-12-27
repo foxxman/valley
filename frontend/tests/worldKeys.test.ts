@@ -33,6 +33,10 @@ test('short taps survive keyup between frames and never carry over from menus', 
   assert.equal(keys.takeAction(), 'sleep');
   tap('KeyC', {key:'с'});
   assert.equal(keys.takeAction(), 'sit');
+  tap('KeyB');
+  assert.equal(keys.takeAction(), 'bed');
+  tap('KeyT');
+  assert.equal(keys.takeAction(), 'talk');
   tap('KeyC', {ctrlKey:true});
   assert.equal(keys.takeAction(), undefined);
   tap('KeyE');
@@ -42,7 +46,7 @@ test('short taps survive keyup between frames and never carry over from menus', 
   tap('KeyF', { isComposing: true });
   assert.equal(keys.takeAction(), undefined);
 
-  for (const flag of [settingsOpen, placementKey, storageOpen, inventoryOpenKey, craftOpenKey]) {
+  for (const flag of ['personOpen', settingsOpen, placementKey, storageOpen, inventoryOpenKey, craftOpenKey]) {
     flags.add(flag);
     assert.equal(movementMode(registry), flag === placementKey ? 'placing' : 'paused');
     tap('KeyE');

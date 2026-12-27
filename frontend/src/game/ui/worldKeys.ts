@@ -8,12 +8,14 @@ export function worldKeys(
   registry: { get(key: string): unknown },
   menus: { onToggleInventory(): void; onToggleCraft(): void },
 ) {
-  let pending: 'use' | 'dismantle' | 'sit' | 'sleep' | undefined;
+  let pending: 'use' | 'dismantle' | 'sit' | 'sleep' | 'bed' | 'talk' | undefined;
   function keydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || event.isComposing ||
         event.ctrlKey || event.metaKey || event.altKey) return;
-    if (registry.get(settingsOpen) || registry.get(storageOpen) || registry.get(placementKey)) return;
-    if (event.code === 'KeyI' || event.code === 'KeyF') {
+    if (registry.get('personOpen') || registry.get(settingsOpen) || registry.get(storageOpen) || registry.get(placementKey)) return;
+    if (!isPlayPaused(registry) && (event.code==='KeyB'||event.code==='KeyT')){
+      pending=event.code==='KeyB'?'bed':'talk';
+    } else if (event.code === 'KeyI' || event.code === 'KeyF') {
       pending = undefined;
       if (event.code === 'KeyI') menus.onToggleInventory();
       else menus.onToggleCraft();

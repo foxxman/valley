@@ -31,6 +31,7 @@ type Incoming = {
 };
 
 type ChannelOptions = {
+  onHousing?: (msg:string)=>void;
   onVitals?: (v: Vitals) => void;
   gameId: string;
   selfId: string;
@@ -48,6 +49,7 @@ type ChannelOptions = {
 };
 
 export type GameChannel = {
+  housing: (kind:string,id?:string,x?:number,y?:number)=>void;
   rest: (kind:string,x?:number,y?:number) => void;
   syncPosition: (x: number, y: number) => Promise<boolean>;
   move: (x: number, y: number) => void;
@@ -66,7 +68,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ onVitals, gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ onHousing,onVitals, gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const poses = new Map<string,RestPose>();
@@ -197,6 +199,7 @@ export function openGameChannel({ onVitals, gameId, selfId, x, y, onStrike, onCo
       if (message.room && message.room !== room) {
         return;
       }
+      if (message.type==='housing' && typeof message.payload==='string'){onHousing?.(message.payload);return}
       if (message.type === 'vitals') {
         const v = readVitals(message.payload);
         if (v) onVitals?.(v);
@@ -273,6 +276,9 @@ export function openGameChannel({ onVitals, gameId, selfId, x, y, onStrike, onCo
   connect();
 
   return {
+    housing(kind,id,x,y){
+      if (socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({type:'housing',room,payload:{kind,id,x,y}}));
+    },
     rest(kind,x,y) {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'rest', room, payload:{kind,x,y}}));
     },

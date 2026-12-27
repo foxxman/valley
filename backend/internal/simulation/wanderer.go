@@ -7,9 +7,9 @@ import (
 
 const humanSpeed = 160 // px/s, matching the default player
 
-// A role, not a home territory. The spawn chunk only identifies the
-// temporary population slot while the human travels across the active map.
+// The spawn chunk identifies the same person throughout their travels.
 type wanderer struct {
+	mind          *person
 	sky           climate
 	id            string
 	pos           point
@@ -40,6 +40,10 @@ func (h *wanderer) view() View {
 	if len(h.path) > 0 {
 		goal := h.path[len(h.path)-1].center()
 		v.Target = &goal
+	}
+	if h.mind != nil {
+		v.Behavior = h.mind.Role
+		v.Person = h.mind.profile()
 	}
 	return v
 }
@@ -83,6 +87,9 @@ func (h *wanderer) update(now, dt time.Duration, _, _ []point, g grid) {
 	}
 	if g.swimming(h.pos.tile()) {
 		speed *= 0.5
+		if h.mind != nil && h.mind.Body.Stamina == 0 {
+			speed *= .5
+		}
 	}
 	// Stop on the approach tile until the door commit reaches the grid.
 	pixels := speed * dt.Seconds()

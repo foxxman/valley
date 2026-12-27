@@ -40,6 +40,9 @@ func (w *world) populate(p chunk) {
 // Rabbits average 0.15 * 1.5 per chunk. Roll humans independently so
 // introducing a new species never shifts the rabbit sequence.
 func (w *world) populateWanderer(p chunk) {
+	if w.population != nil && (!w.population.loaded || len(w.population.people) >= populationLimit) {
+		return
+	}
 	rng := rand.New(rand.NewPCG(uint64(w.game.WorldSeed)^0xb77d21de, uint64(uint32(p.x))<<32|uint64(uint32(p.y))))
 	if rng.IntN(400) >= 9 {
 		return
@@ -57,7 +60,12 @@ func (w *world) populateWanderer(p chunk) {
 		}
 		for _, offset := range cardinal {
 			if w.grid.passable(tile{t.x + offset.x, t.y + offset.y}, true) {
-				w.actors[id] = &resident{actor: &wanderer{id: id, pos: t.center(), facing: "down", state: "idle", rng: rng}, origin: p}
+				h := &wanderer{id: id, pos: t.center(), facing: "down", state: "idle", rng: rng}
+				if w.population != nil {
+					w.population.add(w, h)
+				} else {
+					w.actors[id] = &resident{actor: h, origin: p}
+				}
 				return
 			}
 		}

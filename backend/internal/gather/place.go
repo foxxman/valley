@@ -106,6 +106,11 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 	if err := s.checkPlacementPath(ctx, tx, gameID, playerID, x, y); err != nil {
 		return Result{}, err
 	}
+	if mapstate.Bed(kind) {
+		if _, err = tx.Exec(ctx, `INSERT INTO bed_access(game_id,x,y,owner_id) VALUES($1,$2,$3,$4)`, gameID, x, y, playerID); err != nil {
+			return Result{}, err
+		}
+	}
 	used, err := inventory.ConsumeOne(ctx, tx, gameID, playerID, slot, slug)
 	if err != nil {
 		return Result{}, err

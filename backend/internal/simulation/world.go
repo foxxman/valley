@@ -13,9 +13,10 @@ import (
 )
 
 type View struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Behavior string `json:"behavior,omitempty"`
+	Person   *profile `json:"person,omitempty"`
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Behavior string   `json:"behavior,omitempty"`
 	point
 	Facing string `json:"facing"`
 	State  string `json:"state"`
@@ -40,6 +41,7 @@ type resident struct {
 }
 
 type world struct {
+	population       *population
 	game             game.Game
 	forecast         climate
 	weatherAt        time.Duration
@@ -174,6 +176,10 @@ func (w *world) update(now time.Duration, people, sounds map[chunk][]point, want
 	for id, a := range w.actors {
 		pos := a.location()
 		c := region(pos.tile())
+		if h, ok := a.actor.(*wanderer); ok && h.mind != nil && w.grid[c] == nil {
+			w.background(h, now)
+			continue
+		}
 		if !wanted[c] && !wanted[a.origin] {
 			delete(w.actors, id)
 			continue
@@ -222,7 +228,11 @@ func (w *world) update(now time.Duration, people, sounds map[chunk][]point, want
 				v.sky = w.forecast
 			}
 			before := a.view().State
-			a.update(now, min(dt, 125*time.Millisecond), nearby, noises, w.grid)
+			if h, ok := a.actor.(*wanderer); ok && h.mind != nil {
+				w.livePerson(h, now, min(dt, 125*time.Millisecond))
+			} else {
+				a.update(now, min(dt, 125*time.Millisecond), nearby, noises, w.grid)
+			}
 			a.updated = now
 			if urgent && before != a.view().State {
 				send = true
@@ -284,6 +294,9 @@ func (w *world) publish(now time.Duration, views map[chunk][]View, players map[s
 }
 
 func sameView(a, b View) bool {
+	if a.Person != nil && b.Person != nil && *a.Person == *b.Person {
+		a.Person = b.Person
+	}
 	if a.Target != nil && b.Target != nil && *a.Target == *b.Target {
 		a.Target = b.Target
 	}

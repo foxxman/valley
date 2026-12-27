@@ -4,7 +4,7 @@
   bottom: 14px;
   z-index: 2;
   box-sizing: border-box;
-  width: 250px;
+  width: 212px;
   padding: 9px;
   color: #fff1ce;
   background: #271d26f5;
@@ -17,7 +17,7 @@
 }
 .vitals-meter {
   display: grid;
-  grid-template-columns: 86px 1fr auto;
+  grid-template-columns: 21px 1fr auto;
   align-items: center;
   gap: 6px;
 }
@@ -69,11 +69,40 @@
     font-size: 13px;
   }
   .vitals-meter {
-    grid-template-columns: 71px 1fr auto;
+    grid-template-columns: 20px 1fr auto;
     gap: 3px;
   }
   .vitals-hud button {
     font-size: 12px;
     padding: 2px 0;
   }
+}
+.stat-icon {
+  position: relative;
+  display: grid;
+  cursor: help;
+}
+.stat-icon [role='tooltip'] {
+  display: none;
+  white-space: nowrap;
+  width: max-content;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 2;
+  background: #241924;
+  color: #ffeac1;
+  padding: 3px 7px;
+}
+.stat-icon:is(:hover, :focus) [role='tooltip'] {
+  display: block;
+}
+.person-stats {
+  background: #271d26;
+  color: var(--paper);
+  padding: 10px;
+  border: 3px solid var(--wood);
+}
+.person-card {
+  overflow: auto;
 }

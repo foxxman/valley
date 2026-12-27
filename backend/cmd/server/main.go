@@ -100,6 +100,8 @@ func run() error {
 	httpapi.RegisterInventory(mux, bags, authService)
 	httpapi.RegisterEquipment(mux, bagRepo, games, authService, world)
 	publishDoor := httpapi.RegisterMap(mux, gathering, authService, hub, sim)
+	sim.People = &simulation.People{Pool: pool, Bags: bagRepo, Games: games, Presence: world, Needs: needs, Publish: publishDoor}
+	sim.RegisterPeople(router)
 	sim.Door = func(ctx context.Context, id string, x, y int, kind string) bool {
 		cell, err := gathering.ToggleDoor(ctx, id, x, y, kind)
 		if err != nil {

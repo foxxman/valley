@@ -32,11 +32,12 @@ type Service struct {
 	mu               sync.Mutex
 	db               *pgxpool.Pool
 	players          map[key]*live
+	seats            map[seat]string
 	wake, stop, done chan struct{}
 }
 
 func New(db *pgxpool.Pool, router *realtime.Router) *Service {
-	s := &Service{db: db, players: map[key]*live{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Service{db: db, seats: map[seat]string{}, players: map[key]*live{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	router.Handle("rest", s.command)
 	go s.persist()
 	return s
@@ -151,7 +152,7 @@ func (s *Service) Step(game string, c *realtime.Client, x, y float64, water, kno
 	p.last = now
 	running := p.travel/dt > 195
 	for left := dt; left > 0; left -= .25 {
-		p.advance(min(.25, left), &p.Rest, p.travel > 0, running, p.water)
+		p.Advance(min(.25, left), &p.Rest, p.travel > 0, running, p.water)
 	}
 	p.travel = 0
 	if now.Sub(p.sent) >= 500*time.Millisecond {
@@ -167,6 +168,7 @@ func (s *Service) Changed(game string, cell mapstate.Cell) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.seats, seat{game, cell.X, cell.Y})
 	for k, p := range s.players {
 		if k.game != game || math.Abs(float64(cell.X)-math.Floor(p.x/32))+math.Abs(float64(cell.Y)-math.Floor(p.y/32)) > 1 {
 			continue
@@ -218,8 +220,16 @@ func (s *Service) command(ctx context.Context, c *realtime.Client, e realtime.En
 		version := p.edits
 		s.mu.Unlock()
 		kind, comfort, err := mapstate.RestSite(ctx, s.db, game, r.X, r.Y)
+		allowed := true
+		if err == nil && mapstate.Bed(kind) {
+			err = s.db.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM bed_access WHERE game_id=$1 AND x=$2 AND y=$3 AND (occupant IS NOT NULL OR (NOT public AND owner_id<>$4)))`, game, r.X, r.Y, c.PlayerID()).Scan(&allowed)
+		}
 		s.mu.Lock()
 		if p.client != c {
+			return nil
+		}
+		if !allowed || s.seats[seat{game, r.X, r.Y}] != "" {
+			p.send(game, "Место занято или закреплено")
 			return nil
 		}
 		if err != nil || p.Rest.Kind != "" || version != p.edits || kind != r.Kind || !p.near(r) || p.busy || !p.ready || p.water {
@@ -233,7 +243,7 @@ func (s *Service) command(ctx context.Context, c *realtime.Client, e realtime.En
 		}
 		r.Comfort = comfort
 	}
-	r.start = p.Fatigue
+	r.Start = p.Fatigue
 	p.travel = 0
 	s.changeRest(game, p, r)
 	p.send(game, "")
@@ -257,11 +267,53 @@ func (s *Service) Begin(game, player string, cost, fatigue float64) (func(bool),
 		defer s.mu.Unlock()
 		p.busy = false
 		if ok {
-			p.effort(cost, fatigue)
+			p.Effort(cost, fatigue)
 			p.send(game, "")
 		}
 		if p.client == nil {
 			s.notify()
 		}
 	}, nil
+}
+
+// Reserve an item for an approaching NPC under the same lock as player rest.
+type seat struct {
+	game string
+	x, y int
+}
+
+func (s *Service) Reserve(game, id string, x, y int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := seat{game, x, y}
+	if v := s.seats[k]; v != "" && v != id {
+		return false
+	}
+	for key, p := range s.players {
+		if key.game == game && p.Rest.Kind != "" && p.Rest.X == x && p.Rest.Y == y {
+			return false
+		}
+	}
+	s.seats[k] = id
+	return true
+}
+func (s *Service) Release(game, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, v := range s.seats {
+		if k.game == game && v == id {
+			delete(s.seats, k)
+		}
+	}
+}
+
+func (s *Service) Feed(game, player string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.players[key{strings.ToLower(game), player}]; p != nil {
+		p.Food = min(100, p.Food+25)
+	}
 }

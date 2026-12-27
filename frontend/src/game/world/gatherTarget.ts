@@ -1,5 +1,5 @@
 import { furnishingNames, isFurnishing, restSpot, isDoor, isWall } from './features';
-import { FloraKind } from './flora';
+import { wildBerries, FloraKind } from './flora';
 import { NodeKind } from './nodes';
 import { TileType } from './tiles';
 
@@ -100,6 +100,9 @@ export function actionTarget(
   }
   if (tileAt(aheadX, aheadY) === TileType.Stone) {
     return { action: ActionKind.Strike, x: aheadX, y: aheadY, kind: NodeKind.Stone };
+  }
+  for(const [x,y] of [[tileX,tileY],[aheadX,aheadY]] as const){
+    if(!featureAt(x,y)&&wildBerries(floraAt(x,y),x,y)) return {action:ActionKind.Gather,x,y,kind:'berries'};
   }
   const flower = gatherTarget(floraAt, tileX, tileY, facing);
   if (!flower) {

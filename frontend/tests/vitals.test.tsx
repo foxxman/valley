@@ -1,3 +1,4 @@
+import { FloraKind, wildBerries } from '../src/game/world/flora';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -23,6 +24,9 @@ const snapshot = {
 test('rest HUD exposes cap, time, comfort and keyboard actions', () => {
   const v = readVitals(snapshot)!;
   const html = renderToStaticMarkup(<VitalsHud v={v} act={() => {}} />);
+  assert.equal(html.match(/<svg /g)?.length, 4);
+  for (const name of ['Здоровье', 'Силы', 'Сытость', 'Усталость'])
+    assert.ok(html.includes(`role="tooltip">${name}<`));
   for (const text of ['50/55', '26 с', 'Комфорт 60/100', 'E · Встать']) assert.ok(html.includes(text));
   assert.equal(pace(v, false, true), 0);
   const awake = { ...v, rest: { ...v.rest, kind: '' } };
@@ -51,4 +55,15 @@ test('furnishings have images, collision rules and exposed interactions', () => 
     assert.equal(target?.action === 'open', restSpot(kind));
   }
   assert.equal(isPlaceable('constructor'), false);
+});
+
+test('wild berry overlays match negative coordinates and respect action priority', () => {
+  assert.ok(wildBerries(FloraKind.Grass1, -1, -1));
+  assert.ok(!wildBerries(FloraKind.Grass1, 0, -1));
+  assert.ok(!wildBerries(FloraKind.Flower1, -1, -1));
+  const target = (tree: boolean) => actionTarget(() => FloraKind.Grass1, () => tree, () => 'grass',
+    -2, -1, {x:1,y:0}, () => null);
+  assert.equal(target(false)?.kind, 'berries');
+  assert.equal(target(true)?.kind, 'tree');
+  assert.ok(existsSync('public/assets/vegetation/berries.png'));
 });
