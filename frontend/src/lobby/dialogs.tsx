@@ -110,11 +110,9 @@ export function MyGamesDialog({
   onClose,
   onEnter,
   ownerId,
-  onDeleted,
 }: Closeable & {
   onEnter: (game: Game) => void;
   ownerId: string;
-  onDeleted: (id: string) => void;
 }) {
   const [target, setTarget] = useState<Game | null>(null);
   const [pending, setPending] = useState(false);
@@ -151,7 +149,6 @@ export function MyGamesDialog({
       return;
     }
     setGames((current) => current.filter((item) => item.id !== game.id));
-    onDeleted(game.id);
     setTarget(null);
   }
 

@@ -1,6 +1,7 @@
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
+import { GameSettings } from '../src/games/GameSettings';
+import { MemoryRouter, useNavigate, Routes, Route } from 'react-router-dom';
 import { SessionProvider } from '../src/auth/session';
-import { GameSelectionProvider } from '../src/games/selection';
 import { LobbyPage } from '../src/lobby/LobbyPage';
 import { MyGamesDialog } from '../src/lobby/dialogs';
 import { WorldLoading } from '../src/app/Backdrop';
@@ -637,10 +638,9 @@ test('craft filters station recipes, totals stacks and updates shortages', async
   assert.ok(document.querySelector('.craft-create:enabled'));
 });
 
-test('world deletion checks owner, allows cancellation, retry and clears selection', async (t) => {
+test('world deletion checks owner, allows cancellation, retry and removes only the deleted world', async (t) => {
   const { render, click, install } = mount(t);
   const calls: string[] = [];
-  const deleted: string[] = [];
   install('fetch', async (url: string, init: RequestInit) => {
     if (init.method === 'GET')
       return Response.json({
@@ -654,7 +654,7 @@ test('world deletion checks owner, allows cancellation, retry and clears selecti
     return new Response(null, { status: 204 });
   });
   await render(
-    <MyGamesDialog ownerId="a" onDeleted={(id) => deleted.push(id)} onEnter={noop} onClose={noop} />,
+    <MyGamesDialog ownerId="a" onEnter={noop} onClose={noop} />,
   );
   assert.equal(document.querySelectorAll('.danger').length, 1);
   await click('.danger');
@@ -663,10 +663,11 @@ test('world deletion checks owner, allows cancellation, retry and clears selecti
   await click('.danger');
   await click('.danger');
   assert.ok(document.querySelector('[role=alert]'));
-  assert.deepEqual(deleted, []);
+  assert.match(document.body.textContent!, /First/);
   await click('.danger');
   assert.deepEqual(calls, ['DELETE /api/games/own', 'DELETE /api/games/own']);
-  assert.deepEqual(deleted, ['own']);
+  assert.doesNotMatch(document.body.textContent!, /First/);
+  assert.match(document.body.textContent!, /Second/);
   assert.equal(document.querySelector('.danger'), null);
 });
 
@@ -681,30 +682,68 @@ test('world loading shows current stage and respects reduced motion', async (t) 
   assert.match(document.querySelector('[role=status]')!.textContent!, /Рисуем/);
 });
 
-test('creating a world enters its play route immediately', async (t) => {
+test('creating a world opens play immediately and returning to the lobby removes world settings', async (t) => {
   const { render, click, install } = mount(t);
   // React DOM loads before JSDOM and uses its legacy input listener on autofocus.
   Object.assign(window.HTMLInputElement.prototype, { attachEvent: noop, detachEvent: noop });
   const owner = { id: 'player', login: 'fox' };
+  const game = {
+    id: 'created', name: 'Forest', owner, worldSeed: 42, generatorVersion: 3,
+    createdAt: '', updatedAt: '',
+  };
+  function Play() {
+    const navigate = useNavigate();
+    return (
+      <div id="playing">
+        <GameSettings game={game} onRenamed={noop} />
+        <button className="exit" onClick={() => navigate('/lobby')}>В лобби</button>
+      </div>
+    );
+  }
   install('fetch', async (url: string, init: RequestInit) => {
     if (url === '/api/auth/me') return Response.json(owner);
     assert.equal(url, '/api/games');
     assert.equal(init.method, 'POST');
-    return Response.json({ id: 'created', name: 'Forest', owner });
+    return Response.json(game);
   });
   await render(
     <MemoryRouter initialEntries={['/lobby']}>
       <SessionProvider>
-        <GameSelectionProvider playerId={owner.id}>
-          <Routes>
-            <Route path="/lobby" element={<LobbyPage />} />
-            <Route path="/play/created" element={<div id="playing" />} />
-          </Routes>
-        </GameSelectionProvider>
+        <Routes>
+          <Route path="/lobby" element={<LobbyPage />} />
+          <Route path="/play/created" element={<Play />} />
+        </Routes>
       </SessionProvider>
     </MemoryRouter>,
   );
   await click('.menu button');
   await click('.dialog-form button[type=submit]');
   assert.ok(document.querySelector('#playing'));
+  await click('.settings-anchor > button');
+  assert.equal(document.querySelector<HTMLInputElement>('.corner-panel input')?.value, game.name);
+  await click('.exit');
+  assert.ok(document.querySelector('.menu'));
+  assert.equal(document.querySelectorAll('.settings-anchor').length, 0);
+  assert.doesNotMatch(document.body.textContent!, /Настройки игры/);
+  await click('.menu button');
+  await click('.dialog-form .secondary');
+  assert.doesNotMatch(document.body.textContent!, /Настройки игры/);
+});
+
+test('game buttons keep keyboard focus without drawing a focus outline', async (t) => {
+  const { render, click } = mount(t);
+  await render(
+    <div className="corner-stack">
+      <style>{readFileSync('src/app/styles.css', 'utf8')}</style>
+      <div className="settings-anchor"><button>Настройки игры</button></div>
+      <button className="game-exit">В лобби</button>
+    </div>,
+  );
+  for (const selector of ['.settings-anchor button', '.game-exit']) {
+    const button = document.querySelector<HTMLButtonElement>(selector)!;
+    button.focus();
+    await click(selector);
+    assert.equal(document.activeElement, button);
+    assert.equal(window.getComputedStyle(button).outline, 'none');
+  }
 });

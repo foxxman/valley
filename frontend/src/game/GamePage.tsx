@@ -5,7 +5,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../auth/session';
 import { findGame } from '../games/api';
 import { GameSettings } from '../games/GameSettings';
-import { useGameSelection } from '../games/selection';
 import type { Game } from '../games/types';
 import { useInventory } from './inventory/useInventory';
 import { equip } from './inventory/api';
@@ -36,7 +35,6 @@ export function GamePage() {
   const { gameId = '' } = useParams();
   const navigate = useNavigate();
   const { player } = useSession();
-  const { select } = useGameSelection();
   const hostRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Phaser.Game | null>(null);
   const inventoryOpenRef = useRef(false);
@@ -126,16 +124,13 @@ export function GamePage() {
         setProgress(30);
         setGame(result.data);
         setError('');
-        if (player?.id === result.data.owner.id) {
-          select(result.data);
-        }
       }
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [gameId, player?.id, select]);
+  }, [gameId, player?.id]);
 
   useEffect(() => {
     if (!game || !player) {
@@ -261,13 +256,7 @@ export function GamePage() {
       {progress < 100 && <WorldLoading progress={progress} />}
       <div ref={hostRef} className="game-host" />
       <div className="corner-stack">
-        <GameSettings
-          game={game}
-          onRenamed={(next) => {
-            setGame(next);
-            select(next);
-          }}
-        />
+        <GameSettings game={game} onRenamed={setGame} />
         <button type="button" className="game-exit" onClick={() => navigate('/lobby')}>
           В лобби
         </button>
