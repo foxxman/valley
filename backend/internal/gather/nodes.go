@@ -28,6 +28,9 @@ func breakable(kind string) (node, bool) {
 			Target:    mapstate.Node{Layer: layer, PresentValue: kind},
 		}
 	}
+	if mapstate.Furniture(kind) || kind == "rug" {
+		return placed(kind, mapstate.PlacementLayer(kind)), true
+	}
 	switch kind {
 	case "torch":
 		n := placed(kind, mapstate.LayerTorch)

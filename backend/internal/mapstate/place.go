@@ -42,7 +42,7 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 		case LayerTorch:
 			torch = value != nil
 		case LayerFeature:
-			mount = value != nil && (*value == "wood-wall" || *value == "wood-wall-v" || *value == "wood-post")
+			mount = value != nil && (*value == "window" || *value == "wood-wall" || *value == "wood-wall-v" || *value == "wood-post")
 			feature = value != nil
 		case LayerFloor:
 			floor = value != nil
@@ -95,7 +95,7 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 		}
 		var supported bool
 		err = tx.QueryRow(ctx, `SELECT count(*)=2 FROM map_cells
- WHERE game_id=$1 AND layer='feature' AND value IN ('wood-wall','wood-wall-v')
+ WHERE game_id=$1 AND layer='feature' AND value IN ('wood-wall','wood-wall-v','window')
  AND (x,y) IN (($2::int,$3::int),($4::int,$5::int))`, gameID, x-dx, y-dy, x+dx, y+dy).Scan(&supported)
 		if err != nil || !supported {
 			return false, err
@@ -109,7 +109,7 @@ func PlacementLayer(kind string) string {
 	if kind == "torch" {
 		return LayerTorch
 	}
-	if kind == "wood-floor" || kind == "wood-floor-v" {
+	if kind == "rug" || kind == "wood-floor" || kind == "wood-floor-v" {
 		return LayerFloor
 	}
 	return LayerFeature

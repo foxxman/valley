@@ -244,6 +244,21 @@ definitions:
         type: string
       kind:
         enum:
+        - straw-mat
+        - sleeping-bag
+        - campfire
+        - chair
+        - bed
+        - soft-bed
+        - royal-bed
+        - window
+        - stove
+        - table
+        - wardrobe
+        - rug
+        - nightstand
+        - planter
+        - painting
         - torch
         - chest
         - workbench
@@ -352,6 +367,21 @@ definitions:
     properties:
       kind:
         enum:
+        - straw-mat
+        - sleeping-bag
+        - campfire
+        - chair
+        - bed
+        - soft-bed
+        - royal-bed
+        - window
+        - stove
+        - table
+        - wardrobe
+        - rug
+        - nightstand
+        - planter
+        - painting
         - torch
         - tree
         - stone

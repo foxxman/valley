@@ -66,7 +66,7 @@ type strikeEvent struct {
 type strikeRequest struct {
 	X    int    `json:"x" example:"4"`
 	Y    int    `json:"y" example:"5"`
-	Kind string `json:"kind" example:"tree" enums:"torch,tree,stone,wood-wall,wood-wall-v,wood-door,wood-door-open,wood-door-v,wood-door-v-open,wood-floor,wood-floor-v,workbench,chest,wood-post,bridge-post,wood-bridge"`
+	Kind string `json:"kind" example:"tree" enums:"straw-mat,sleeping-bag,campfire,chair,bed,soft-bed,royal-bed,window,stove,table,wardrobe,rug,nightstand,planter,painting,torch,tree,stone,wood-wall,wood-wall-v,wood-door,wood-door-open,wood-door-v,wood-door-v-open,wood-floor,wood-floor-v,workbench,chest,wood-post,bridge-post,wood-bridge"`
 } //@name strikeRequest
 
 type strikeBody struct {
@@ -307,7 +307,7 @@ type placeRequest struct {
 	X        *int   `json:"x" binding:"required"`
 	Y        *int   `json:"y" binding:"required"`
 	Slot     *int   `json:"slot" binding:"required" minimum:"0" maximum:"19"`
-	Kind     string `json:"kind" binding:"required" example:"chest" enums:"torch,chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile,wood-bridge,wood-bridge-v"`
+	Kind     string `json:"kind" binding:"required" example:"chest" enums:"straw-mat,sleeping-bag,campfire,chair,bed,soft-bed,royal-bed,window,stove,table,wardrobe,rug,nightstand,planter,painting,torch,chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile,wood-bridge,wood-bridge-v"`
 } //@name placeRequest
 
 // place устанавливает предмет из выбранной ячейки.

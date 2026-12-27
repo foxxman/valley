@@ -1,3 +1,4 @@
+import type { RestPose } from '../ui/vitals';
 import type Phaser from 'phaser';
 import { applySwimCrop, type SwimState } from '../entities/swim';
 import { heldItem } from './heldItems';
@@ -115,6 +116,8 @@ export class AvatarPose {
     sprite.once('destroy', () => this.shadow.destroy());
   }
 
+  rest?: RestPose;
+  private resting = false;
   mainHand = '';
   private attack?: { start: number; facing: Facing; hand: string };
 
@@ -130,6 +133,32 @@ export class AvatarPose {
     this.lastX = sprite.x;
     this.lastY = sprite.y;
 
+    const rest = this.rest;
+    if (rest?.kind) {
+      this.resting = true;
+      const sitting = ['chair','campfire','sit'].includes(rest.kind);
+      const ground = ['sit','sleep','campfire'].includes(rest.kind);
+      // Offset only the drawing. The collision body and camera stay beside the bed.
+      const x = ground ? sprite.x : (rest.x+.5)*size;
+      const y = ground ? sprite.y : (rest.y+.5)*size;
+      const key = sitting ? 'traveller-sitting' : 'traveller-sleeping';
+      texture(sprite.scene,key,16,16,ctx => {
+        pixels(ctx,palette,tunic,4,8);
+        pixels(ctx,palette,['ffdddddddff','pprrrrrrrpp','ttt     ttt'],3,11);
+        pixels(ctx,palette,heads.front,3,1);
+        if (!sitting) pixels(ctx,palette,['eeffee'],5,5);
+      });
+      sprite.setTexture(key).setCrop().setFlipX(false).setDisplaySize(size,size);
+      sprite.setOrigin(.5+(sprite.x-x)/size,.5+(sprite.y-y)/size);
+      sprite.setAngle(rest.kind === 'sleep' ? -90 : 0);
+      sprite.setDepth(actorDepth(y+size/2));
+      this.shadow.setVisible(false);
+      return;
+    }
+    if (this.resting) {
+      sprite.setOrigin(.5).setAngle(0);
+      this.resting = false;
+    }
     const delta = Math.hypot(dx, dy);
     const moving = delta > 0.05 && delta < size * 4;
     if (facing) this.facing = facing;

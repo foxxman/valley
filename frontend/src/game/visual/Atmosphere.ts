@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import type { RoofLayer } from '../roof/RoofLayer';
 import type { ChunkWorld } from '../world/chunkWorld';
 import { openWater } from '../world/bridge';
-import { blocksMovement } from '../world/features';
+import { isFurnishing, blocksMovement } from '../world/features';
 import { addLight, Block, reach, samples, TorchLight, type Lamp, type Lookup } from './torchLight';
 import { lighting, type Sky } from './sky';
 import { heldItem } from './heldItems';
@@ -113,7 +113,7 @@ export class Atmosphere {
         const feature = world.featureAt(x,y);
         if (roof?.hiddenAt(x,y)) mask[i] = Block.wall;
         else if (world.hasTreeAt(x,y) || feature==='wood-post') mask[i] = Block.trunk;
-        else if (world.getTileAt(x,y)==='stone' || feature==='chest' || feature==='workbench') mask[i] = Block.rock;
+        else if (world.getTileAt(x,y)==='stone' || feature==='chest' || feature==='workbench' || (feature!=='window' && isFurnishing(feature))) mask[i] = Block.rock;
         else mask[i] = blocksMovement(feature) ? Block.wall : Block.air;
       }
       return mask[i];
@@ -121,6 +121,9 @@ export class Atmosphere {
     c.save();
     c.translate(-left*tile,-top*tile);
     for (let y=top-6;y<top+rows+6;y++) for (let x=left-6;x<left+cols+6;x++) {
+      const source = world.featureAt(x,y);
+      const fire = source === 'stove' || source === 'campfire';
+      if (fire && !world.rubbleAt(x,y) && !roof?.hiddenAt(x,y)) lamps.push({x:x+.5,y:y+.5,placed:false,mount:false});
       if (world.torchAt(x,y) && !world.rubbleAt(x,y)) {
         const mount = !!world.featureAt(x,y);
         if (!roof?.hiddenAt(x,y) && !roof?.hiddenAt(x,y+Number(mount))) lamps.push({x:x+.5,y:y+.5,placed:true,mount});

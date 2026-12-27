@@ -7,7 +7,7 @@ import { planRoof } from '../roof/plan';
 import { roofFrames } from '../roof/tiles';
 import { actorDepth } from '../visual/depth';
 import { bridgeFrame, bridgeFrames, bridgeMask, isDeck } from '../world/bridge';
-import { blocksMovement, buildingFrame, isWall, isDoor, wallMask } from '../world/features';
+import { isFurnishing, restSpot, blocksMovement, buildingFrame, isWall, isDoor, wallMask } from '../world/features';
 import { nearbyChests, interactionMapChanged, storageOpen, storageChanged, chestID } from '../storage/rules';
 import type { PlacementBridge } from '../placement/Placement';
 import { placementBridge, placementChanged, placementCells, placementKey } from '../placement/rules';
@@ -179,6 +179,12 @@ export class WorldScene extends Phaser.Scene {
     this.atmosphere = new Atmosphere(this, world, tileSize);
     this.npcs = new NpcManager(this, tileSize, world);
     this.channel = openGameChannel({
+      onVitals: v => {
+        if (!this.alive) return;
+        this.registry.set('vitals',v);
+        session.onVitals?.(v);
+        if (v.error) this.showNotice(v.error,true);
+      },
       onSky: (tick, sky) => this.atmosphere?.sync(tick, sky),
       onNpcs: npcs => this.npcs?.replace(npcs),
       gameId: session.gameId,
@@ -206,11 +212,19 @@ export class WorldScene extends Phaser.Scene {
       onMap: (cell, cells) => this.applyMapCells(cell, cells),
     });
     const shortcuts = this.shortcuts = worldKeys(this.game.registry, session);
+    const restRequest = (kind:string) => {
+      if (isPlayPaused(this.registry) || this.gatherBusy || !this.player || !this.channel) return;
+      const {x,y} = this.player.sprite;
+      this.channel.move(x,y);
+      this.channel.rest(kind);
+    };
+    this.game.events.on('restRequest',restRequest);
     const onKey = (event: KeyboardEvent) => {
       if (!isTextEntry(document.activeElement)) shortcuts.keydown(event);
     };
     window.addEventListener('keydown', onKey);
     const cleanup = () => {
+      this.game.events.off('restRequest',restRequest);
       window.removeEventListener('keydown', onKey);
       this.events.off(Phaser.Scenes.Events.RENDER, followPlacement);
       if (!this.alive) return;
@@ -249,8 +263,8 @@ export class WorldScene extends Phaser.Scene {
     this.durabilityBars = this.add.graphics().setDepth(12);
     this.paintDurability();
 
-    this.add
-      .text(12, 12, 'WASD / стрелки — движение\nE — собрать, добыть, использовать\nI — инвентарь\nF — крафт', {
+    const help = this.add
+      .text(12, 12, '', {
         fontFamily: '"Pixelify Sans", monospace',
         fontSize: '16px',
         color: '#ffffff',
@@ -260,10 +274,19 @@ export class WorldScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100);
 
+    const resizeHelp = () => {
+      this.dismantleHint?.setWordWrapWidth(Math.max(135,this.scale.width-210));
+      help.setText(this.scale.width < 510
+      ? 'WASD · Shift — бег\nE — действие\nI — инвентарь\nF — крафт'
+      : 'WASD / стрелки · Shift — бег\nE — собрать, добыть, использовать\nI — инвентарь\nF — крафт');
+    };
+    this.scale.on('resize', resizeHelp);
+    help.once('destroy', () => this.scale.off('resize', resizeHelp));
     this.dismantleHint = this.add.text(12, 108, '', {
       fontFamily: '"Pixelify Sans", monospace', fontSize: '16px', color: '#ffe08a',
       backgroundColor: '#00000088', padding: {x: 8, y: 5},
     }).setScrollFactor(0).setDepth(100);
+    resizeHelp();
     this.minimap = new Minimap({ scene: this });
     this.events.once(Phaser.Scenes.Events.RENDER, () => session.onProgress?.(100));
   }
@@ -303,7 +326,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private syncTarget(time: number): void {
-    const paused = isPlayPaused(this.game.registry);
+    const resting = this.registry.get('vitals')?.rest.kind;
+    const paused = isPlayPaused(this.game.registry) || !!resting;
     const use = paused ? null : this.currentTarget();
     let dismantle: ActionTarget | null = null;
     if (!paused && this.player && this.world) {
@@ -323,11 +347,19 @@ export class WorldScene extends Phaser.Scene {
     const roofPlan = tile && count ? this.roofs?.confirmationAt(tile.x, tile.y) : undefined;
     const progress = this.removal.update(time, !!this.roofKey?.isDown, count && !this.gatherBusy ? tile : null, roofPlan);
     if (use?.kind === 'torch') dismantle = null;
-    const hint = use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
+    const hint = resting ? 'E — встать' : restSpot(use?.kind) ? 'E — отдыхать · X — разобрать' : use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
     const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
     this.dismantleHint?.setText(count ? hint + '\n' + roofHint + ' (+' + count + ' шт.)' : hint);
     this.paintHighlight(loot ? use : dismantle ?? use);
     const action = this.shortcuts?.takeAction();
+    if (resting) {
+      if (action === 'use') this.channel?.rest('wake');
+      return;
+    }
+    if (action === 'sit' || action === 'sleep') {
+      this.game.events.emit('restRequest',action);
+      return;
+    }
     if (progress === 1 && tile && roofPlan) {
       this.performAction({...tile, action: ActionKind.RemoveRoof, kind: 'roof-tile', roofPlan}, true);
     } else if (progress > 0) return;
@@ -385,6 +417,10 @@ export class WorldScene extends Phaser.Scene {
       if (target.action === ActionKind.Open) {
         // A remote collapse can bury the object while waiting for the ack.
         if (this.world.featureAt(target.x, target.y) !== target.kind || this.world.rubbleAt(target.x, target.y)) return;
+        if (restSpot(target.kind)) {
+          this.channel.rest(target.kind,target.x,target.y);
+          return;
+        }
         if (target.kind === AssetKey.Workbench) {
           session.onToggleCraft({ x: target.x, y: target.y });
           return;
@@ -554,6 +590,7 @@ export class WorldScene extends Phaser.Scene {
     for (const player of this.latestRemotes) {
       const existing = this.remotes.get(player.playerId);
       if (existing) {
+        existing.pose.rest = player.rest;
         existing.pose.mainHand = player.mainHand ?? '';
         existing.moveTo(player.x, player.y);
         continue;
@@ -569,6 +606,7 @@ export class WorldScene extends Phaser.Scene {
           world,
         }),
       );
+      this.remotes.get(player.playerId)!.pose.rest = player.rest;
       this.remotes.get(player.playerId)!.pose.mainHand = player.mainHand ?? '';
     }
   }
@@ -667,8 +705,11 @@ export class WorldScene extends Phaser.Scene {
         const floor = this.world.floorAt(tx, ty);
         if (floor === 'wood-bridge') {
           drawStamp(bridgeFrame(bridgeMask(this.world, tx, ty), feature === 'bridge-post'), lx, ly, 0);
-        } else if (floor) drawStamp(buildingFrame(floor, 0, hash), lx, ly, 0);
-        if (feature && (isWall(feature) || isDoor(feature))) {
+        } else if (floor === 'rug') drawStamp(floor,lx,ly,0);
+        else if (floor) drawStamp(buildingFrame(floor, 0, hash), lx, ly, 0);
+        if (feature === 'window') {
+          drawStamp(feature,lx,ly,0);
+        } else if (feature && (isWall(feature) || isDoor(feature))) {
           this.drawBuilding(visuals, this.world, tx, ty, feature, hash);
         } else if (feature === 'bridge-post') {
           if (!floor) drawStamp(bridgeFrame(32), lx, ly, 0);
@@ -676,7 +717,7 @@ export class WorldScene extends Phaser.Scene {
           const foot = (ty + 1) * this.tileSize;
           visuals.push(this.add.image((tx + 0.5) * this.tileSize, foot, feature)
             .setOrigin(0.5, 1).setDepth(actorDepth(foot)));
-        } else if (feature === 'chest' || feature === 'workbench') {
+        } else if (feature && (feature === 'chest' || feature === 'workbench' || isFurnishing(feature))) {
           drawStamp(feature, lx, ly, 0);
         } else if (chunk.trees[ly * size + lx]) {
           visuals.push(...this.treeLayer.place(this, tx, ty, this.tileSize, hash));

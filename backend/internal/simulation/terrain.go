@@ -120,6 +120,9 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 			case "wood-door-v", "wood-door-v-open":
 				*f |= doorway | vertical
 			}
+			if mapstate.Furniture(*v) {
+				*f |= feature
+			}
 			switch *v {
 			case "wood-wall", "wood-wall-v", "wood-post", "wood-door", "wood-door-v", "chest", "workbench":
 				*f |= feature

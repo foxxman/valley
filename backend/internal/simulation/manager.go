@@ -4,6 +4,7 @@ package simulation
 
 import (
 	"context"
+	"game/backend/internal/vitals"
 	"log/slog"
 	"maps"
 	"strings"
@@ -40,6 +41,7 @@ type terrainStore interface {
 }
 
 type Manager struct {
+	Vitals  *vitals.Service
 	Door    doorHandler
 	mu      sync.Mutex
 	worlds  map[string]*session
@@ -95,6 +97,9 @@ func (m *Manager) Join(g game.Game, c *realtime.Client, x, y float64) {
 		m.wg.Add(1)
 		go m.run(ctx, s, prior)
 	}
+	if m.Vitals != nil {
+		m.Vitals.Join(g.ID, c, x, y)
+	}
 	s.players[c.PlayerID()] = observer{c, point{x, y}, room}
 }
 
@@ -104,6 +109,9 @@ func (m *Manager) Move(id string, c *realtime.Client, x, y float64) {
 	if s := m.worlds[strings.ToLower(id)]; s != nil {
 		p := s.players[c.PlayerID()]
 		if p.client == c {
+			if m.Vitals != nil {
+				m.Vitals.Move(s.game.ID, c, x, y)
+			}
 			p.point = point{x, y}
 			s.players[c.PlayerID()] = p
 		}
@@ -114,6 +122,9 @@ func (m *Manager) Leave(id string, c *realtime.Client) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.worlds[strings.ToLower(id)]; s != nil && s.players[c.PlayerID()].client == c {
+		if m.Vitals != nil {
+			m.Vitals.Leave(s.game.ID, c)
+		}
 		delete(s.players, c.PlayerID())
 		if len(s.players) == 0 {
 			s.stop()
@@ -142,6 +153,12 @@ func (m *Manager) MapChanged(id string, cell mapstate.Cell, extra []mapstate.Cel
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.worlds[strings.ToLower(id)]; s != nil && s.ended.IsZero() {
+		if m.Vitals != nil {
+			m.Vitals.Changed(s.game.ID, cell)
+			for _, v := range extra {
+				m.Vitals.Changed(s.game.ID, v)
+			}
+		}
 		// Drop the cache rather than grow an unbounded backlog of journal edits.
 		if len(s.changes) >= 256 {
 			s.reset = true
@@ -267,6 +284,12 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 			}
 			now := base + start.Sub(s.started)
 			request := w.advance(now, players, edits, reset, ready)
+			if m.Vitals != nil {
+				for _, p := range players {
+					t := p.tile()
+					m.Vitals.Step(s.game.ID, p.client, p.X, p.Y, w.grid.swimming(t), w.grid[region(t)] != nil, start)
+				}
+			}
 			if busy {
 				select {
 				case ok := <-done:

@@ -26,6 +26,7 @@ export type MapErrorCode =
   | 'roof_covered'
   | 'missing_item'
   | 'already_taken'
+  | 'need_rest'
   | 'bag_full'
   | 'not_in_reach'
   | 'invalid_kind'

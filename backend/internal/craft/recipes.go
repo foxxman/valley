@@ -62,6 +62,21 @@ func Recipes() []Recipe {
 			ResultQuantity:  2,
 			Ingredients:     []Ingredient{{Slug: "stone", Quantity: 1}},
 		},
+		{Slug: "straw-mat", ResultSlug: "straw-mat", ResultQuantity: 1, Ingredients: []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "flower-0", Quantity: 1}}},
+		{Slug: "sleeping-bag", ResultSlug: "sleeping-bag", ResultQuantity: 1, Ingredients: []Ingredient{{Slug: "wood", Quantity: 4}, {Slug: "flower-0", Quantity: 2}}},
+		{Slug: "campfire", ResultSlug: "campfire", ResultQuantity: 1, Ingredients: []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "stone", Quantity: 2}}},
+		woodRecipe("chair", 2, 1),
+		woodRecipe("bed", 4, 1),
+		woodRecipe("soft-bed", 8, 1),
+		woodRecipe("royal-bed", 12, 1),
+		woodRecipe("window", 3, 1),
+		{Slug: "stove", ResultSlug: "stove", ResultQuantity: 1, RequiredStation: Workbench, Ingredients: []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "stone", Quantity: 6}}},
+		woodRecipe("table", 3, 1),
+		woodRecipe("wardrobe", 5, 1),
+		{Slug: "rug", ResultSlug: "rug", ResultQuantity: 1, RequiredStation: Workbench, Ingredients: []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "flower-1", Quantity: 1}}},
+		woodRecipe("nightstand", 2, 1),
+		{Slug: "planter", ResultSlug: "planter", ResultQuantity: 1, RequiredStation: Workbench, Ingredients: []Ingredient{{Slug: "wood", Quantity: 1}, {Slug: "flower-0", Quantity: 1}}},
+		{Slug: "painting", ResultSlug: "painting", ResultQuantity: 1, RequiredStation: Workbench, Ingredients: []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "flower-2", Quantity: 1}}},
 	}
 }
 

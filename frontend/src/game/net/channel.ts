@@ -1,8 +1,10 @@
+import { readVitals, type Vitals, type RestPose } from '../ui/vitals';
 import { readSky, type Sky } from '../visual/sky';
 import { readNpcSnapshot, type Npc } from '../npc/snapshot';
 import type { MapCell } from '../map/types';
 
 export type RemotePlayer = {
+  rest?: RestPose;
   mainHand?: string;
   handVersion?: number;
   playerId: string;
@@ -29,6 +31,7 @@ type Incoming = {
 };
 
 type ChannelOptions = {
+  onVitals?: (v: Vitals) => void;
   gameId: string;
   selfId: string;
   x: number;
@@ -45,6 +48,7 @@ type ChannelOptions = {
 };
 
 export type GameChannel = {
+  rest: (kind:string,x?:number,y?:number) => void;
   syncPosition: (x: number, y: number) => Promise<boolean>;
   move: (x: number, y: number) => void;
   close: () => void;
@@ -62,9 +66,10 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ onVitals, gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
+  const poses = new Map<string,RestPose>();
   const remotes = new Map<string, RemotePlayer>();
   let selfColor: number | null = null;
   let notify = onPresence;
@@ -93,6 +98,7 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
     }
     const gear = (player.handVersion ?? -1) >= (previous?.handVersion ?? 0) ? player : previous;
     remotes.set(player.playerId, {
+      ...(poses.has(player.playerId) ? {rest: poses.get(player.playerId)} : {}),
       mainHand: gear?.mainHand,
       handVersion: gear?.handVersion,
       playerId: player.playerId,
@@ -120,6 +126,14 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
       }
       emit();
     },
+    rest_pose(payload) {
+      const {playerId,kind,x,y} = payload as Partial<RemotePlayer & RestPose>;
+      if (!playerId || typeof kind !== 'string' || !Number.isInteger(x) || !Number.isInteger(y)) return;
+      if (kind) poses.set(playerId,{kind,x:x!,y:y!});
+      else poses.delete(playerId);
+      const remote = remotes.get(playerId);
+      if (remote) { remember(remote); emit(); }
+    },
     equipment(payload) {
       const player = payload.playerId && remotes.get(payload.playerId);
       if (!player) return;
@@ -138,6 +152,7 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
       if (!payload.playerId || payload.playerId === selfId) {
         return;
       }
+      poses.delete(payload.playerId);
       remotes.delete(payload.playerId);
       emit();
     },
@@ -180,6 +195,11 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
         return;
       }
       if (message.room && message.room !== room) {
+        return;
+      }
+      if (message.type === 'vitals') {
+        const v = readVitals(message.payload);
+        if (v) onVitals?.(v);
         return;
       }
       if (message.type === 'npc_snapshot') {
@@ -238,6 +258,7 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
       }
       pending?.finish(false);
       remotes.clear();
+      poses.clear();
       onNpcs?.([]);
       selfColor = null;
       emit();
@@ -252,6 +273,9 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
   connect();
 
   return {
+    rest(kind,x,y) {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'rest', room, payload:{kind,x,y}}));
+    },
     // An HTTP placement can overtake a movement packet on the socket.
     syncPosition(x, y) {
       const active = socket;

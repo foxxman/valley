@@ -1,3 +1,5 @@
+import { VitalsHud } from './ui/VitalsHud';
+import type { Vitals } from './ui/vitals';
 import { Backdrop, WorldLoading } from '../app/Backdrop';
 import type Phaser from 'phaser';
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
@@ -37,6 +39,7 @@ export function GamePage() {
   const navigate = useNavigate();
   const { player } = useSession();
   const hostRef = useRef<HTMLDivElement>(null);
+  const [vitals, setVitals] = useState<Vitals>();
   const gameRef = useRef<Phaser.Game | null>(null);
   const inventoryOpenRef = useRef(false);
   const craftOpenRef = useRef(false);
@@ -200,9 +203,11 @@ export function GamePage() {
     setCraftOpen(false);
     setStorage(null);
     setPlacing(null);
+    setVitals(undefined);
     setProgress(65);
     const world = mountGame(parent, {
       onProgress: setProgress,
+      onVitals: setVitals,
       gameId: game.id,
       worldSeed: game.worldSeed,
       generatorVersion: game.generatorVersion,
@@ -254,6 +259,8 @@ export function GamePage() {
     <div className="game-page">
       {progress < 100 && <WorldLoading progress={progress} />}
       <div ref={hostRef} className="game-host" />
+      {progress === 100 && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
+        <VitalsHud v={vitals} act={kind => gameRef.current?.events.emit('restRequest',kind)} />}
       <div className="corner-stack" inert={progress < 100 || !!storage || inventoryOpen || craftOpen || !!placing}>
         <GameSettings game={game} onRenamed={setGame}
           onOpenChange={open => gameRef.current?.registry.set(settingsOpen, open)} />

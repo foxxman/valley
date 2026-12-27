@@ -28,7 +28,12 @@ func (s *Service) Place(ctx context.Context, gameID, playerID string, x, y, slot
 	return s.PlaceConfirmed(ctx, gameID, playerID, x, y, slot, kind, "")
 }
 
-func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, confirmedPlan string) (Result, error) {
+func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, confirmedPlan string) (out Result, actionErr error) {
+	finish, reserveErr := s.Vitals.Begin(gameID, playerID, 1, 0)
+	if reserveErr != nil {
+		return Result{}, reserveErr
+	}
+	defer func() { finish(actionErr == nil) }()
 	slug := strings.TrimSuffix(kind, "-v")
 	switch slug {
 	case mapstate.Bridge, "wood-wall", "wood-door", "wood-floor":
@@ -37,7 +42,9 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 			return Result{}, ErrInvalidKind
 		}
 	default:
-		return Result{}, ErrInvalidKind
+		if !mapstate.Furniture(kind) && kind != "rug" {
+			return Result{}, ErrInvalidKind
+		}
 	}
 	layer := mapstate.PlacementLayer(kind)
 	if slot < 0 || slot >= inventory.Capacity {

@@ -15,7 +15,7 @@ func PlacementClear(ctx context.Context, tx pgx.Tx, gameID string, fromX, fromY,
 	}
 	rows, err := tx.Query(ctx, `SELECT x,y FROM map_cells WHERE game_id=$1
  AND x BETWEEN $2 AND $3 AND y BETWEEN $4 AND $5
- AND layer='feature' AND value IN ('wood-wall','wood-wall-v','wood-door','wood-door-v')`,
+ AND layer='feature' AND value IN ('wood-wall','wood-wall-v','window','wood-door','wood-door-v')`,
 		gameID, min(x, fromX), max(x, fromX), min(y, fromY), max(y, fromY))
 	if err != nil {
 		return false, err

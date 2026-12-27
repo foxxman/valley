@@ -1,3 +1,4 @@
+import { isFurnishing } from '../world/features';
 import type { Recipe } from './types';
 
 export function visibleRecipes(recipes: Recipe[], atWorkbench: boolean) {
@@ -6,6 +7,7 @@ export function visibleRecipes(recipes: Recipe[], atWorkbench: boolean) {
 }
 
 export function categoryOf(recipe: Recipe) {
+  if (isFurnishing(recipe.result.slug)) return 'Обустройство';
   switch (recipe.result.slug) {
     case 'workbench':
     case 'torch':

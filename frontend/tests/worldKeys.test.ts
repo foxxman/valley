@@ -29,6 +29,13 @@ test('short taps survive keyup between frames and never carry over from menus', 
   tap('KeyX');
   assert.equal(keys.takeAction(), 'dismantle');
   tap('KeyE');
+  tap('KeyZ', {key:'я'});
+  assert.equal(keys.takeAction(), 'sleep');
+  tap('KeyC', {key:'с'});
+  assert.equal(keys.takeAction(), 'sit');
+  tap('KeyC', {ctrlKey:true});
+  assert.equal(keys.takeAction(), undefined);
+  tap('KeyE');
   tap('KeyI', { key: 'ш' });
   tap('KeyI', { repeat: true });
   tap('KeyF', { ctrlKey: true });
@@ -40,6 +47,8 @@ test('short taps survive keyup between frames and never carry over from menus', 
     assert.equal(movementMode(registry), flag === placementKey ? 'placing' : 'paused');
     tap('KeyE');
     tap('KeyX');
+    tap('KeyZ');
+    tap('KeyC');
     tap('KeyF');
     flags.delete(flag);
     assert.equal(keys.takeAction(), undefined);

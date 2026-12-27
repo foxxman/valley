@@ -1,4 +1,4 @@
-import { isDoor, isWall } from './features';
+import { furnishingNames, isFurnishing, restSpot, isDoor, isWall } from './features';
 import { FloraKind } from './flora';
 import { NodeKind } from './nodes';
 import { TileType } from './tiles';
@@ -54,6 +54,7 @@ export type ActionTarget = {
 };
 
 export function buildingName(kind: string): string | null {
+  if (isFurnishing(kind)) return furnishingNames[kind];
   if (kind === 'wood-bridge') return 'секцию моста';
   if (kind === 'bridge-post') return 'опору моста';
   if (kind === 'wood-post') return 'столб';
@@ -90,7 +91,7 @@ export function actionTarget(
   if (feature && isDoor(feature)) {
     return { action: ActionKind.Door, x: aheadX, y: aheadY, kind: feature };
   }
-  if (feature === 'workbench' || feature === 'chest') {
+  if (feature && (restSpot(feature) || feature === 'workbench' || feature === 'chest')) {
     return { action: ActionKind.Open, x: aheadX, y: aheadY, kind: feature };
   }
   if (rubbleAt?.(tileX, tileY)) return { action: ActionKind.Loot, x: tileX, y: tileY, kind: 'rubble' };

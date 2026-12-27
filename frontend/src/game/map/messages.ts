@@ -14,6 +14,7 @@ export const mapErrorMessage: Record<MapErrorCode, string> = {
   roof_covered: 'Комната уже накрыта',
   missing_item: 'Предмета больше нет в ячейке',
   already_taken: 'Здесь уже ничего нет',
+  need_rest: 'Нужно отдохнуть или завершить отдых',
   bag_full: 'Рюкзак полон',
   not_in_reach: 'Слишком далеко',
   invalid_kind: 'Неизвестный объект',

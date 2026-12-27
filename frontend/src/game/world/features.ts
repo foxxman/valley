@@ -1,5 +1,31 @@
+export const furnishingNames: Record<string,string> = {
+  'straw-mat': 'подстилку',
+  'sleeping-bag': 'спальный мешок',
+  'campfire': 'костёр',
+  'chair': 'стул',
+  'bed': 'кровать',
+  'soft-bed': 'мягкую кровать',
+  'royal-bed': 'резную кровать',
+  'window': 'стену с окном',
+  'stove': 'печь',
+  'table': 'стол',
+  'wardrobe': 'шкаф',
+  'rug': 'ковёр',
+  'nightstand': 'тумбочку',
+  'planter': 'горшок с цветами',
+  'painting': 'картину',
+};
+
+export function isFurnishing(kind?: string | null) {
+  return !!kind && Object.prototype.hasOwnProperty.call(furnishingNames,kind);
+}
+
+export function restSpot(kind?: string | null) {
+  return !!kind && ['straw-mat', 'sleeping-bag', 'campfire', 'chair', 'bed', 'soft-bed', 'royal-bed'].includes(kind);
+}
+
 export function isPlaceable(kind: string | null | undefined) {
-  return kind === 'torch' || kind === 'wood-bridge' || kind === 'chest' || kind === 'workbench' || kind === 'wood-post' || kind === 'roof-tile' || isBuildingItem(kind);
+  return isFurnishing(kind) || kind === 'torch' || kind === 'wood-bridge' || kind === 'chest' || kind === 'workbench' || kind === 'wood-post' || kind === 'roof-tile' || isBuildingItem(kind);
 }
 
 export function isBuildingItem(kind: string | null | undefined) {
@@ -7,7 +33,7 @@ export function isBuildingItem(kind: string | null | undefined) {
 }
 
 export function isWall(kind: string | null | undefined) {
-  return kind === 'wood-wall' || kind === 'wood-wall-v';
+  return kind === 'window' || kind === 'wood-wall' || kind === 'wood-wall-v';
 }
 
 export function isDoor(kind: string | null | undefined) {
@@ -16,7 +42,7 @@ export function isDoor(kind: string | null | undefined) {
 }
 
 export function blocksMovement(kind: string | null | undefined) {
-  return kind === 'wood-post' || isWall(kind) || kind === 'wood-door' || kind === 'wood-door-v' ||
+  return (isFurnishing(kind) && kind !== 'rug') || kind === 'wood-post' || isWall(kind) || kind === 'wood-door' || kind === 'wood-door-v' ||
     kind === 'chest' || kind === 'workbench';
 }
 
