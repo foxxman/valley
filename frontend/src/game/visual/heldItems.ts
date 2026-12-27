@@ -10,7 +10,7 @@ function tool(name: string, head: string[], gripX: number, stone: boolean) {
   const shaft = ' '.repeat(gripX - 1) + 'obo';
   const rows = [...head, shaft, shaft, shaft, shaft, shaft, shaft, shaft.replace('b', 'o')];
   const palette: Record<string, string> = {
-    o: '#382933', b: '#c5864b', H: stone ? '#ecf8ff' : '#ffe399',
+    F: '#ff5620', Y: '#ffb51b', W: '#fff6a4', o: '#382933', b: '#c5864b', H: stone ? '#ecf8ff' : '#ffe399',
     M: stone ? '#a6bbcc' : '#da9a50', D: stone ? '#647489' : '#91502f',
   };
   const rects = rows.flatMap((row, y) => [...row].map((p, x) => p === ' ' ? '' :
@@ -20,6 +20,9 @@ function tool(name: string, head: string[], gripX: number, stone: boolean) {
 }
 
 const tools = new Map([
+  ['torch', tool('Факел', [
+    '     F   ', '   FFY   ', '  FYYFF  ', '  FYWYF  ', '   YWY   ', '  oDDDo  ',
+  ], 4, false)],
   ['wood-axe', tool('Деревянный топор', axe, 4, false)],
   ['stone-axe', tool('Каменный топор', axe, 4, true)],
   ['wood-pickaxe', tool('Деревянная кирка', pick, 5, false)],

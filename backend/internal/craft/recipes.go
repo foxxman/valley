@@ -47,6 +47,7 @@ func Recipes() []Recipe {
 			ResultQuantity: 1,
 			Ingredients:    []Ingredient{{Slug: "wood", Quantity: 4}},
 		},
+		{Slug: "torch", ResultSlug: "torch", ResultQuantity: 1, Ingredients: []Ingredient{{Slug: "wood", Quantity: 1}}},
 		tool("wood-axe", false), tool("wood-pickaxe", false),
 		tool("stone-axe", true), tool("stone-pickaxe", true),
 		woodRecipe("wood-wall", 2, 1),

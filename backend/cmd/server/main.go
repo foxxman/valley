@@ -93,7 +93,15 @@ func run() error {
 	httpapi.RegisterGames(mux, games, authService)
 	httpapi.RegisterInventory(mux, bags, authService)
 	httpapi.RegisterEquipment(mux, bagRepo, games, authService, world)
-	httpapi.RegisterMap(mux, gathering, authService, hub, sim)
+	publishDoor := httpapi.RegisterMap(mux, gathering, authService, hub, sim)
+	sim.Door = func(ctx context.Context, id string, x, y int, kind string) bool {
+		cell, err := gathering.ToggleDoor(ctx, id, x, y, kind)
+		if err != nil {
+			return false
+		}
+		publishDoor(id, cell)
+		return true
+	}
 	httpapi.RegisterStorage(mux, gathering, authService, hub)
 	httpapi.RegisterCraft(mux, crafting, authService)
 	httpapi.RegisterPosition(mux, world, authService)

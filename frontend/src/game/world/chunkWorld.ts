@@ -246,6 +246,10 @@ export class ChunkWorld {
     return this.overrides.get(`${tileX},${tileY}`)?.roof ?? null;
   }
 
+  torchAt(x: number, y: number): boolean {
+    return this.overrides.get(`${x},${y}`)?.torch === 'torch';
+  }
+
   rubbleAt(tileX: number, tileY: number): string | null {
     return this.overrides.get(`${tileX},${tileY}`)?.rubble ?? null;
   }

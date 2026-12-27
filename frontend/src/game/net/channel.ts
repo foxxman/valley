@@ -1,3 +1,4 @@
+import { readSky, type Sky } from '../visual/sky';
 import { readNpcSnapshot, type Npc } from '../npc/snapshot';
 import type { MapCell } from '../map/types';
 
@@ -34,6 +35,7 @@ type ChannelOptions = {
   y: number;
   onStrike?: (id: string, hand: string, facing: { x: number; y: number }) => void;
   onCorrection?: (x: number, y: number) => void;
+  onSky?: (tick: number, sky: Sky) => void;
   onNpcs?: (npcs: Npc[]) => void;
   onPresence: (view: PresenceView) => void;
   onSubscribed: () => void;
@@ -60,7 +62,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const remotes = new Map<string, RemotePlayer>();
@@ -184,6 +186,8 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
         const packet = readNpcSnapshot(message.payload);
         if (packet && packet.tick > npcTick) {
           npcTick = packet.tick;
+          const sky = readSky(message.payload, packet.tick);
+          if (sky) onSky?.(packet.tick, sky);
           onNpcs?.(packet.npcs);
         }
         return;

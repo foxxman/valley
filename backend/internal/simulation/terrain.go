@@ -19,7 +19,7 @@ func region(t tile) chunk {
 
 func index(t tile) int { return (t.y&(size-1))*size + (t.x & (size - 1)) }
 
-type flags uint8
+type flags uint16
 
 const (
 	solid flags = 1 << iota
@@ -27,6 +27,10 @@ const (
 	tree
 	deck
 	feature
+	covered
+	doorway
+	vertical
+	buried
 )
 
 type terrain struct {
@@ -45,7 +49,7 @@ func (g grid) passable(t tile, canSwim bool) bool {
 	if c == nil {
 		return false
 	}
-	f := c.cells[index(t)]
+	f := c.cells[index(t)] & (solid | water | deck | tree | feature)
 	return f == 0 || f == (water|deck) || (canSwim && f == water)
 }
 
@@ -99,9 +103,23 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		*f &^= solid | water
 		*f |= surface(*v)
 	}
+	for layer, bit := range map[string]flags{mapstate.LayerRoof: covered, mapstate.LayerRubble: buried} {
+		if v, ok := cell.Layers[layer]; ok {
+			*f &^= bit
+			if v != nil {
+				*f |= bit
+			}
+		}
+	}
 	if v, ok := cell.Layers[mapstate.LayerFeature]; ok {
-		*f &^= feature
+		*f &^= feature | doorway | vertical
 		if v != nil {
+			switch *v {
+			case "wood-door", "wood-door-open":
+				*f |= doorway
+			case "wood-door-v", "wood-door-v-open":
+				*f |= doorway | vertical
+			}
 			switch *v {
 			case "wood-wall", "wood-wall-v", "wood-post", "wood-door", "wood-door-v", "chest", "workbench":
 				*f |= feature

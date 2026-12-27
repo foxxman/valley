@@ -17,6 +17,8 @@ const (
 )
 
 type rabbit struct {
+	sky           climate
+	terrain       grid
 	id            string
 	home          tile
 	pos           point
@@ -85,7 +87,7 @@ func (r *rabbit) step(now, dt time.Duration, people, noises []point, walkable fu
 		r.facing = direction(r.pos, r.threat)
 		return
 	}
-	if d <= alarmRadius {
+	if d <= alarmRadius || r.sky.Kind == "fog" && d <= 10 {
 		r.state, r.path, r.facing = "alert", nil, direction(r.pos, human)
 		return
 	}
@@ -106,6 +108,15 @@ func (r *rabbit) step(now, dt time.Duration, people, noises []point, walkable fu
 	if now < r.until {
 		return
 	}
+	if r.sky.shelter() {
+		r.path = refuge(r.pos, r.terrain, true, false)
+		if len(r.path) == 0 {
+			r.wait("idle", now, 6)
+		} else {
+			r.state = "wander"
+		}
+		return
+	}
 	home := r.home.center()
 	if current := distance(r.pos, home); current > homeRadius {
 		r.state = "return"
@@ -118,6 +129,8 @@ func (r *rabbit) step(now, dt time.Duration, people, noises []point, walkable fu
 		return
 	}
 	switch choice := r.rng.IntN(10); {
+	case r.sky.crepuscular && choice < 6:
+		r.wait("graze", now, 2)
 	case choice < 5:
 		r.state = "wander"
 		r.path = route(r.pos, 5, walkable, func(t tile, depth int) float64 {
@@ -182,5 +195,10 @@ func (r *rabbit) relocate(t tile) {
 func (*rabbit) canSwim() bool       { return false }
 func (*rabbit) sensesThreats() bool { return true }
 func (r *rabbit) update(now, dt time.Duration, people, noises []point, g grid) {
+	r.terrain = g
+	if r.sky.Kind == "storm" && now%(17*time.Second) < dt {
+		noises = append(noises, point{r.pos.X + 64, r.pos.Y})
+	}
 	r.step(now, dt, people, noises, g.walkable)
+	r.terrain = nil
 }

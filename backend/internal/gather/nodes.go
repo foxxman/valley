@@ -29,6 +29,10 @@ func breakable(kind string) (node, bool) {
 		}
 	}
 	switch kind {
+	case "torch":
+		n := placed(kind, mapstate.LayerTorch)
+		n.Max = 1
+		return n, true
 	case mapstate.BridgePost:
 		return placed("wood-post", mapstate.LayerFeature), true
 	case mapstate.Bridge:

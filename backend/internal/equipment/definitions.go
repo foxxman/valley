@@ -10,6 +10,7 @@ type Definition struct {
 }
 
 var definitions = map[string]Definition{
+	"torch":         {Slot: MainHand},
 	"wood-axe":      {MainHand, damage.Bonuses{damage.Chopping: 1}},
 	"stone-axe":     {MainHand, damage.Bonuses{damage.Chopping: 3}},
 	"wood-pickaxe":  {MainHand, damage.Bonuses{damage.Mining: 1}},

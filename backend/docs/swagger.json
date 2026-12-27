@@ -1859,6 +1859,7 @@
                 "kind": {
                     "type": "string",
                     "enum": [
+                        "torch",
                         "chest",
                         "workbench",
                         "wood-wall",
@@ -2000,6 +2001,7 @@
                 "kind": {
                     "type": "string",
                     "enum": [
+                        "torch",
                         "tree",
                         "stone",
                         "wood-wall",

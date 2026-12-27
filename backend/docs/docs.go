@@ -1866,6 +1866,7 @@ const docTemplate = `{
                 "kind": {
                     "type": "string",
                     "enum": [
+                        "torch",
                         "chest",
                         "workbench",
                         "wood-wall",
@@ -2007,6 +2008,7 @@ const docTemplate = `{
                 "kind": {
                     "type": "string",
                     "enum": [
+                        "torch",
                         "tree",
                         "stone",
                         "wood-wall",
