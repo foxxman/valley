@@ -1,9 +1,9 @@
 package gather
 
-import "game/backend/internal/mapstate"
-
-// handDamage is one bare-handed blow. A tool later replaces this number.
-const handDamage = 1
+import (
+	"game/backend/internal/damage"
+	"game/backend/internal/mapstate"
+)
 
 var grassTile = "grass"
 
@@ -13,17 +13,19 @@ type drop struct {
 }
 
 type node struct {
-	Max    int
-	Loot   []drop
-	Target mapstate.Node
+	Effective []damage.Type
+	Max       int
+	Loot      []drop
+	Target    mapstate.Node
 }
 
 func breakable(kind string) (node, bool) {
 	placed := func(slug, layer string) node {
 		return node{
-			Max:    10,
-			Loot:   []drop{{Slug: slug, Quantity: 1}},
-			Target: mapstate.Node{Layer: layer, PresentValue: kind},
+			Max:       10,
+			Effective: []damage.Type{damage.Chopping},
+			Loot:      []drop{{Slug: slug, Quantity: 1}},
+			Target:    mapstate.Node{Layer: layer, PresentValue: kind},
 		}
 	}
 	switch kind {
@@ -38,14 +40,16 @@ func breakable(kind string) (node, bool) {
 	}
 	nodes := map[string]node{
 		"tree": {
-			Max:    10,
-			Loot:   []drop{{Slug: "wood", Quantity: 4}},
-			Target: mapstate.Node{Layer: mapstate.LayerTree, PresentValue: "present"},
+			Max:       10,
+			Effective: []damage.Type{damage.Chopping},
+			Loot:      []drop{{Slug: "wood", Quantity: 4}},
+			Target:    mapstate.Node{Layer: mapstate.LayerTree, PresentValue: "present"},
 		},
 		"stone": {
-			Max:    20,
-			Loot:   []drop{{Slug: "stone", Quantity: 5}},
-			Target: mapstate.Node{Layer: mapstate.LayerTerrain, PresentValue: "stone", ClearedValue: &grassTile},
+			Max:       20,
+			Effective: []damage.Type{damage.Mining},
+			Loot:      []drop{{Slug: "stone", Quantity: 5}},
+			Target:    mapstate.Node{Layer: mapstate.LayerTerrain, PresentValue: "stone", ClearedValue: &grassTile},
 		},
 	}
 	found, ok := nodes[kind]

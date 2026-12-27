@@ -12,7 +12,9 @@ export function useInventory(gameId?: string, playerId?: string) {
     if (!session.active) return;
     setView(current => {
       if (current.status === 'ready' && current.inventory.bagVersion >= bag.bagVersion) return current;
-      return { status: 'ready', inventory: { bagVersion: bag.bagVersion, capacity: bag.capacity, slots: bag.slots ?? [] } };
+      const inventory: Inventory = { bagVersion: bag.bagVersion, capacity: bag.capacity, slots: bag.slots ?? [] };
+      if (bag.mainHand) inventory.mainHand = bag.mainHand;
+      return { status: 'ready', inventory };
     });
   }, [session]);
 

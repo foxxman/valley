@@ -127,6 +127,13 @@ func TestRoofRoomDelivery(t *testing.T) {
 			if event.Type != "map" || event.Room != "game:world" || json.Unmarshal(event.Payload, &payload) != nil || json.Unmarshal(event.Payload, &fields) != nil {
 				t.Fatal(event)
 			}
+			if step.action == "strike" {
+				var info map[string]any
+				if json.Unmarshal(fields["strike"], &info) != nil || len(info) != 4 || info["playerId"] == nil || info["mainHand"] != "" || info["dx"] != float64(0) || info["dy"] != float64(0) {
+					t.Fatalf("unexpected strike data %v", info)
+				}
+				delete(fields, "strike")
+			}
 			for key := range fields {
 				if key != "x" && key != "y" && key != "layers" && key != "cells" && key != "revision" {
 					t.Fatalf("private field in event: %s", key)

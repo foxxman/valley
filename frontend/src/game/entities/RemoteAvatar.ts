@@ -23,7 +23,7 @@ export class RemoteAvatar {
   private readonly label: Phaser.GameObjects.Text;
   private readonly tileSize: number;
   private readonly world: ChunkWorld;
-  private readonly pose: AvatarPose;
+  readonly pose: AvatarPose;
   private targetX: number;
   private targetY: number;
 

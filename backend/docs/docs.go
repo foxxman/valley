@@ -1104,6 +1104,81 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/games/{id}/equipment/main-hand": {
+            "put": {
+                "security": [
+                    {
+                        "AccessCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "inventory"
+                ],
+                "summary": "Взять инструмент из ячейки 0–19 или убрать из руки (-1)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID игры",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Ячейка и версия рюкзака",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/equipmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/inventory"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/games/{id}/inventory": {
             "get": {
                 "security": [
@@ -1481,6 +1556,18 @@ const docTemplate = `{
                 }
             }
         },
+        "equipmentRequest": {
+            "type": "object",
+            "properties": {
+                "bagVersion": {
+                    "type": "integer"
+                },
+                "index": {
+                    "type": "integer",
+                    "example": -1
+                }
+            }
+        },
         "errorResponse": {
             "type": "object",
             "properties": {
@@ -1587,6 +1674,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/mapCell"
                     }
                 },
+                "mainHand": {
+                    "type": "string"
+                },
                 "slots": {
                     "type": "array",
                     "items": {
@@ -1617,6 +1707,9 @@ const docTemplate = `{
                 "capacity": {
                     "type": "integer",
                     "example": 20
+                },
+                "mainHand": {
+                    "type": "string"
                 },
                 "slots": {
                     "type": "array",
@@ -1906,6 +1999,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/mapCell"
                     }
+                },
+                "mainHand": {
+                    "type": "string"
                 },
                 "slots": {
                     "type": "array",

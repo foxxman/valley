@@ -41,6 +41,7 @@ type cellBody struct {
 } //@name mapCell
 
 type gatherBody struct {
+	MainHand   string              `json:"mainHand"`
 	BagVersion int64               `json:"bagVersion"`
 	Cells      []cellBody          `json:"cells,omitempty"`
 	Capacity   int                 `json:"capacity" example:"20"`
@@ -54,6 +55,13 @@ type gatherRequest struct {
 	Kind string `json:"kind" example:"flower-0"`
 } //@name gatherRequest
 
+type strikeEvent struct {
+	PlayerID string `json:"playerId"`
+	MainHand string `json:"mainHand"`
+	DX       int    `json:"dx"`
+	DY       int    `json:"dy"`
+}
+
 type strikeRequest struct {
 	X    int    `json:"x" example:"4"`
 	Y    int    `json:"y" example:"5"`
@@ -61,6 +69,7 @@ type strikeRequest struct {
 } //@name strikeRequest
 
 type strikeBody struct {
+	MainHand   string              `json:"mainHand"`
 	BagVersion int64               `json:"bagVersion,omitempty"`
 	Cells      []cellBody          `json:"cells,omitempty"`
 	Broken     bool                `json:"broken" example:"false"`
@@ -167,14 +176,15 @@ func (h *mapHandler) gather(w http.ResponseWriter, r *http.Request) {
 
 // A whole roof changes in one transaction. Broadcast its cells in one frame
 // so a client never renders half a collapse or overflows its send queue.
-func (h *mapHandler) publishCells(gameID string, update mapstate.Cell, extra []mapstate.Cell) (cellBody, []cellBody) {
+func (h *mapHandler) publishCells(gameID string, update mapstate.Cell, extra []mapstate.Cell, strike *strikeEvent) (cellBody, []cellBody) {
 	cell := toCellBody(update)
 	room := presence.Room(gameID)
 	cells := toMapBody(extra).Cells
 	payload := struct {
 		cellBody
-		Cells []cellBody `json:"cells,omitempty"`
-	}{cell, cells}
+		Cells  []cellBody   `json:"cells,omitempty"`
+		Strike *strikeEvent `json:"strike,omitempty"`
+	}{cell, cells, strike}
 	if env, err := realtime.NewEnvelope("map", room, payload); err == nil {
 		h.publish.Publish(room, env, nil)
 	}
@@ -182,9 +192,10 @@ func (h *mapHandler) publishCells(gameID string, update mapstate.Cell, extra []m
 }
 
 func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result gather.Result) {
-	cell, cells := h.publishCells(gameID, result.Cell, result.Cells)
+	cell, cells := h.publishCells(gameID, result.Cell, result.Cells, nil)
 	bag := toInventoryBody(result.Inventory)
 	writeJSON(w, http.StatusOK, gatherBody{
+		MainHand:   bag.MainHand,
 		BagVersion: bag.BagVersion,
 		Capacity:   bag.Capacity,
 		Slots:      bag.Slots,
@@ -193,7 +204,7 @@ func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result 
 	})
 }
 
-// strike наносит один удар рукой по разрушаемому объекту в досягаемости.
+// strike наносит один удар по разрушаемому объекту в досягаемости.
 //
 //	@Summary	Ударить по объекту
 //	@Tags		map
@@ -225,10 +236,11 @@ func (h *mapHandler) strike(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	cell, cells := h.publishCells(gameID, result.Cell, result.Cells)
+	cell, cells := h.publishCells(gameID, result.Cell, result.Cells, &strikeEvent{current.ID, result.MainHand, result.DX, result.DY})
 	response := strikeBody{Broken: result.Broken, Cell: cell, Cells: cells}
 	if result.Broken {
 		bag := toInventoryBody(result.Inventory)
+		response.MainHand = bag.MainHand
 		response.BagVersion = bag.BagVersion
 		response.Capacity = bag.Capacity
 		response.Slots = bag.Slots
@@ -361,7 +373,7 @@ func (h *mapHandler) door(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	cell, _ := h.publishCells(gameID, result, nil)
+	cell, _ := h.publishCells(gameID, result, nil, nil)
 	writeJSON(w, http.StatusOK, doorResponse{Cell: cell})
 }
 

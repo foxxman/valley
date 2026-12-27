@@ -172,6 +172,10 @@ export class WorldScene extends Phaser.Scene {
       selfId: session.playerId,
       x: player.x,
       y: player.y,
+      onStrike: (id, hand, facing) => {
+        this.syncRemotes();
+        this.remotes.get(id)?.pose.strike(facing, hand);
+      },
       onCorrection: (x, y) => this.player?.correctPosition(x, y),
       onSubscribed: () => {
         session.onRefreshInventory();
@@ -244,6 +248,7 @@ export class WorldScene extends Phaser.Scene {
 
   update(time: number, delta: number): void {
     this.readMenuKeys();
+    if (this.player) this.player.pose.mainHand = this.game.registry.get('mainHand') ?? '';
     this.player?.update(delta);
     this.publishPosition(time);
     if (this.player) this.roofs?.update(this.player.sprite.x, this.player.sprite.y);
@@ -327,6 +332,7 @@ export class WorldScene extends Phaser.Scene {
   private async performAction(target: ActionTarget, dismantling: boolean): Promise<void> {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
     if (!session || !this.channel || !this.player || !this.world || isTextEntry(document.activeElement) || this.gatherBusy) return;
+    if (target.action === ActionKind.Strike) this.player.pose.strike(this.player.facing);
     this.gatherBusy = true;
     const refresh = () => {
       this.journal?.reconnect();
@@ -373,6 +379,7 @@ export class WorldScene extends Phaser.Scene {
       }
       if (typeof result.data.capacity === 'number') {
         session.onInventory({
+          mainHand: result.data.mainHand,
           bagVersion: result.data.bagVersion ?? 0,
           capacity: result.data.capacity,
           slots: result.data.slots ?? [],
@@ -533,6 +540,7 @@ export class WorldScene extends Phaser.Scene {
     for (const player of this.latestRemotes) {
       const existing = this.remotes.get(player.playerId);
       if (existing) {
+        existing.pose.mainHand = player.mainHand ?? '';
         existing.moveTo(player.x, player.y);
         continue;
       }
@@ -547,6 +555,7 @@ export class WorldScene extends Phaser.Scene {
           world,
         }),
       );
+      this.remotes.get(player.playerId)!.pose.mainHand = player.mainHand ?? '';
     }
   }
 

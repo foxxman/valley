@@ -14,12 +14,13 @@ export type InventorySlot = {
 };
 
 export type Inventory = {
+  mainHand?: string;
   bagVersion: number;
   capacity: number;
   slots: InventorySlot[];
 };
 
-export type InventoryErrorCode = 'game_not_found' | 'unauthorized' | 'unknown';
+export type InventoryErrorCode = 'game_not_found' | 'unauthorized' | 'bag_full' | 'invalid_equipment' | 'unknown';
 
 export type InventoryResult<T> =
   | { ok: true; data: T }

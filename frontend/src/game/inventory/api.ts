@@ -3,6 +3,8 @@ import type { Inventory, InventoryErrorCode, InventoryResult } from './types';
 
 const knownCodes: Record<string, InventoryErrorCode> = {
   game_not_found: 'game_not_found',
+  bag_full: 'bag_full',
+  invalid_equipment: 'invalid_equipment',
   unauthorized: 'unauthorized',
 };
 
@@ -16,10 +18,17 @@ export function loadInventory(gameId: string): Promise<InventoryResult<Inventory
   return send(`/api/games/${encodeURIComponent(gameId)}/inventory`);
 }
 
-async function send(url: string): Promise<InventoryResult<Inventory>> {
+export function equip(gameId: string, index: number, bagVersion: number) {
+  return send(`/api/games/${encodeURIComponent(gameId)}/equipment/main-hand`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ index, bagVersion }),
+  });
+}
+
+async function send(url: string, options?: RequestInit): Promise<InventoryResult<Inventory>> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    response = await fetch(url, { ...options, credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000) });
   } catch {
     return { ok: false, status: 0, code: 'unknown', message: inventoryErrorMessage.unknown };
   }

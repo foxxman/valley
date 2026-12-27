@@ -28,6 +28,7 @@ type Slot struct {
 }
 
 type Inventory struct {
+	MainHand   string
 	BagVersion int64
 	Capacity   int
 	Slots      []Slot

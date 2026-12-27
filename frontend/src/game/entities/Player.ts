@@ -31,7 +31,7 @@ export class Player {
   private readonly speed: number;
   private readonly halfSize: number;
   private previousTile?: { x: number; y: number };
-  private readonly pose: AvatarPose;
+  readonly pose: AvatarPose;
   private facingAxis: { x: -1 | 0 | 1; y: -1 | 0 | 1 } = { x: 0, y: 1 };
 
   constructor({ scene, x, y, world, tileSize }: PlayerOptions) {
