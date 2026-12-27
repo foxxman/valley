@@ -1,3 +1,4 @@
+import { bridgeFrame, bridgeMask, bridgePlan } from '../world/bridge';
 import { isWall, isDoor, supportsDoor } from '../world/features';
 import type { ChunkWorld } from '../world/chunkWorld';
 import type { Position } from '../map/position';
@@ -56,6 +57,18 @@ export function placementCells(world: ChunkWorld, player: Position, others: Posi
       return {x, y, free: !isWall(feature) && !isDoor(feature) && !world.roofAt(x, y)};
     }
     const terrain = world.getTileAt(x, y);
+    if (kind === 'wood-bridge' || kind === 'wood-bridge-v') {
+      const span = bridgePlan(world, x, y, kind.endsWith('-v'));
+      const free = span.length > 0 && span.every(p =>
+        Math.abs(p.x-cx) <= radius && Math.abs(p.y-cy) <= radius &&
+        clearPlacementPath(world,cx,cy,p.x,p.y) && !world.rubbleAt(p.x,p.y) && !world.roofAt(p.x,p.y));
+      return {x, y, free, span: span.map(p => ({...p,
+        frame: bridgeFrame(bridgeMask(world,p.x,p.y,span), world.featureAt(p.x,p.y) === 'bridge-post')}))};
+    }
+    if (kind === 'wood-post' && terrain === TileType.Water) {
+      return {x, y, waterPost: true, free: (x !== cx || y !== cy) && !feature &&
+        !world.floorAt(x,y) && !world.rubbleAt(x,y) && !world.roofAt(x,y)};
+    }
     const flora = world.floraAt(x, y);
     const free = (floor || x !== cx || y !== cy)
       && (terrain === TileType.Grass || terrain === TileType.StoneShards)

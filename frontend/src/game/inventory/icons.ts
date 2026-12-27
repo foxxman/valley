@@ -5,6 +5,7 @@ import { ASSET_URLS, AssetKey, buildingUrl } from '../assets';
 const itemIcons: Record<string, string> = {
   [AssetKey.WoodPost]: ASSET_URLS[AssetKey.WoodPost],
   [AssetKey.RoofTile]: ASSET_URLS[AssetKey.RoofTile],
+  'wood-bridge': buildingUrl('bridge/10'),
   'wood-wall': buildingUrl('wall/00'),
   'wood-door': buildingUrl('door/h_closed'),
   'wood-floor': buildingUrl('floor/h0'),

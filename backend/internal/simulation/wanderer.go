@@ -70,7 +70,12 @@ func (h *wanderer) update(now, dt time.Duration, _, _ []point, g grid) {
 	if g.swimming(h.pos.tile()) {
 		speed *= 0.5
 	}
-	h.pos, h.facing, h.path = travel(h.pos, h.facing, h.path, speed*dt.Seconds(), func(t tile) bool { return g.passable(t, true) })
+	from := h.pos.tile()
+	h.pos, h.facing, h.path = travel(h.pos, h.facing, h.path, speed*dt.Seconds(), func(t tile) bool {
+		ok := g.canStep(from, t)
+		from = t
+		return ok
+	})
 	switch {
 	case len(h.path) == 0:
 		h.rest(now)

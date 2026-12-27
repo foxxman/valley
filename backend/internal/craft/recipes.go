@@ -53,6 +53,7 @@ func Recipes() []Recipe {
 		woodRecipe("wood-floor", 1, 2),
 		woodRecipe("wood-door", 3, 1),
 		woodRecipe("wood-post", 2, 1),
+		woodRecipe("wood-bridge", 2, 1),
 		{
 			RequiredStation: Workbench,
 			Slug:            "roof-tile",

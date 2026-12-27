@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ type MapService interface {
 	LootRubble(ctx context.Context, gameID, playerID string, x, y int) (gather.Result, error)
 	RemoveRoof(ctx context.Context, gameID, playerID string, x, y int, roofPlan string) (gather.Result, error)
 	Door(ctx context.Context, gameID, playerID string, x, y int, kind string) (mapstate.Cell, error)
-	PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, roofPlan string) (gather.Result, error)
+	PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, confirmedPlan string) (gather.Result, error)
 	Snapshot(ctx context.Context, gameID string, window mapstate.Window) (mapstate.Snapshot, error)
 	Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.Result, error)
 	Strike(ctx context.Context, gameID, playerID string, x, y int, kind string) (gather.StrikeResult, error)
@@ -65,7 +66,7 @@ type strikeEvent struct {
 type strikeRequest struct {
 	X    int    `json:"x" example:"4"`
 	Y    int    `json:"y" example:"5"`
-	Kind string `json:"kind" example:"tree" enums:"tree,stone,wood-wall,wood-wall-v,wood-door,wood-door-open,wood-door-v,wood-door-v-open,wood-floor,wood-floor-v,workbench,chest,wood-post"`
+	Kind string `json:"kind" example:"tree" enums:"tree,stone,wood-wall,wood-wall-v,wood-door,wood-door-open,wood-door-v,wood-door-v-open,wood-floor,wood-floor-v,workbench,chest,wood-post,bridge-post,wood-bridge"`
 } //@name strikeRequest
 
 type strikeBody struct {
@@ -298,16 +299,19 @@ func toCellBody(cell mapstate.Cell) cellBody {
 }
 
 type placeRequest struct {
+	// Required for wood-bridge and wood-bridge-v. Sorted dx,dy offsets of new sections.
+	BridgePlan string `json:"bridgePlan,omitempty" example:"0,0;1,0"`
 	// Required for roof-tile. Sorted dx,dy offsets relative to the chosen cell, one per tile.
 	RoofPlan string `json:"roofPlan,omitempty" example:"0,0;1,0"`
 	X        *int   `json:"x" binding:"required"`
 	Y        *int   `json:"y" binding:"required"`
 	Slot     *int   `json:"slot" binding:"required" minimum:"0" maximum:"19"`
-	Kind     string `json:"kind" binding:"required" example:"chest" enums:"chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile"`
+	Kind     string `json:"kind" binding:"required" example:"chest" enums:"chest,workbench,wood-wall,wood-wall-v,wood-floor,wood-floor-v,wood-door,wood-door-v,wood-post,roof-tile,wood-bridge,wood-bridge-v"`
 } //@name placeRequest
 
 // place устанавливает предмет из выбранной ячейки.
 // @Summary Разместить предмет в квадрате 5×5
+// @Description Для wood-bridge и wood-bridge-v передайте bridgePlan со смещениями новых секций в порядке dx, затем dy.
 // @Description Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y), в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.
 // @Tags map
 // @Accept json
@@ -328,12 +332,12 @@ func (h *mapHandler) place(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body placeRequest
-	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.Slot == nil || body.Kind == "" || (body.Kind == mapstate.RoofTile) != (body.RoofPlan != "") {
+	if decodeBody(w, r, &body) != nil || body.X == nil || body.Y == nil || body.Slot == nil || body.Kind == "" || (body.Kind == mapstate.RoofTile) != (body.RoofPlan != "") || mapstate.IsBridge(body.Kind) != (body.BridgePlan != "") {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
 	gameID := r.PathValue("id")
-	result, err := h.journal.PlaceConfirmed(r.Context(), gameID, current.ID, *body.X, *body.Y, *body.Slot, body.Kind, body.RoofPlan)
+	result, err := h.journal.PlaceConfirmed(r.Context(), gameID, current.ID, *body.X, *body.Y, *body.Slot, body.Kind, cmp.Or(body.BridgePlan, body.RoofPlan))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

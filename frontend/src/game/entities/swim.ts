@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import { AssetKey } from '../assets';
 import type { ChunkWorld } from '../world/chunkWorld';
 import { resolveTerrainVisual } from '../world/terrainVisual';
-import { TileType } from '../world/tiles';
+import { openWater } from '../world/bridge';
 
 /** На воде скорость в 2 раза ниже. */
 export const SWIM_SPEED_FACTOR = 0.5;
@@ -33,9 +33,7 @@ export function swimStateAt(
 ): SwimState {
   const tileX = Math.floor(x / tileSize);
   const tileY = Math.floor(y / tileSize);
-  const tile = world.getTileAt(tileX, tileY);
-
-  if (tile !== TileType.Water) {
+  if (!openWater(world, tileX, tileY)) {
     return { inWater: false, clipBottom: false };
   }
 

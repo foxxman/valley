@@ -17,7 +17,7 @@ func TestChunkLockOrdering(t *testing.T) {
 func TestRoofPlanCanonicalOrder(t *testing.T) {
 	origin := point{-1234, 42}
 	tiles := []point{{-1234, 43}, {-1234, 42}, {-1235, 42}, {-1234, 41}}
-	if got := roofConfirmation(origin, tiles); got != "-1,0;0,-1;0,0;0,1" {
+	if got := footprint(origin, tiles); got != "-1,0;0,-1;0,0;0,1" {
 		t.Fatalf("signature %q", got)
 	}
 	if tiles[0] != (point{-1234, 43}) {

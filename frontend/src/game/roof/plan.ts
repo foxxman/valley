@@ -15,12 +15,7 @@ export const supportRadius = 3;
 export const cardinal = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 export const cellKey = (x: number, y: number) => `${x},${y}`;
 
-// Canonical wire format shared with mapstate.roofConfirmation. One entry
-// per paid tile, relative to the target so even a 256-tile room fits in 4 KiB.
-export function roofConfirmation(origin: Cell, cells: readonly Cell[]): string {
-  return [...cells].sort((a, b) => a.x - b.x || a.y - b.y)
-    .map(({x, y}) => cellKey(x - origin.x, y - origin.y)).join(';');
-}
+export { footprint as roofConfirmation } from '../map/footprint';
 
 type RoofMap = Pick<ChunkWorld, 'wallBounds' | 'featureAt' | 'roofAt'>;
 

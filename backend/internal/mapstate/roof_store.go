@@ -69,7 +69,7 @@ func CoverRoom(ctx context.Context, tx pgx.Tx, gameID string, x, y int, confirme
 	if err != nil {
 		return nil, err
 	}
-	if roofConfirmation(start, tiles) != confirmed {
+	if footprint(start, tiles) != confirmed {
 		return nil, ErrRoofChanged
 	}
 	value := RoofTile
@@ -132,7 +132,7 @@ func RemoveRoof(ctx context.Context, tx pgx.Tx, gameID string, x, y int, confirm
 	if len(tiles) == 0 {
 		return nil, nil
 	}
-	if roofConfirmation(at, tiles) != confirmed {
+	if footprint(at, tiles) != confirmed {
 		return nil, ErrRoofChanged
 	}
 	return writeRoof(ctx, tx, gameID, tiles, nil)

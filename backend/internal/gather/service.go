@@ -84,17 +84,17 @@ func (s *Service) Snapshot(ctx context.Context, gameID string, window mapstate.W
 
 // actionCell checks the player's distance and resolves the base cell before
 // opening a transaction. The journal itself must be checked under lock.
-func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y int) (worldgen.Cell, int, int, error) {
+func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y int) (worldgen.Cell, game.Game, int, int, error) {
 	g, err := s.games.Find(ctx, gameID)
 	if err != nil {
-		return worldgen.Cell{}, 0, 0, err
+		return worldgen.Cell{}, g, 0, 0, err
 	}
 	pixelX, pixelY, ok := s.presence.Position(gameID, playerID)
 	if !ok || !inReach(pixelX, pixelY, x, y) {
-		return worldgen.Cell{}, 0, 0, ErrNotInReach
+		return worldgen.Cell{}, g, 0, 0, ErrNotInReach
 	}
 	cell, err := worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
-	return cell, x - tileOf(pixelX), y - tileOf(pixelY), err
+	return cell, g, x - tileOf(pixelX), y - tileOf(pixelY), err
 }
 
 // Gather claims the flora cell and grants one item in a single transaction.
@@ -104,7 +104,7 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 	if !mapstate.IsFlower(kind) {
 		return Result{}, ErrInvalidKind
 	}
-	base, _, _, err := s.actionCell(ctx, gameID, playerID, x, y)
+	base, _, _, _, err := s.actionCell(ctx, gameID, playerID, x, y)
 	if err != nil {
 		return Result{}, err
 	}
@@ -175,7 +175,7 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	if !ok {
 		return StrikeResult{}, ErrInvalidKind
 	}
-	base, dx, dy, err := s.actionCell(ctx, gameID, playerID, x, y)
+	base, g, dx, dy, err := s.actionCell(ctx, gameID, playerID, x, y)
 	if err != nil {
 		return StrikeResult{}, err
 	}
@@ -183,16 +183,16 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	// Routine damage uses the same local shared lock as gathering. Retry
 	// only a potentially destructive strike, re-reading the cell under all
 	// affected chunks' exclusive locks before writing anything.
-	result, err := s.strikeOnce(ctx, gameID, playerID, x, y, node)
-	if errors.Is(err, mapstate.ErrRoofLockRequired) {
+	result, err := s.strikeOnce(ctx, gameID, playerID, x, y, node, g)
+	if errors.Is(err, mapstate.ErrRegionLockRequired) {
 		node.Target.RegionLocked = true
-		result, err = s.strikeOnce(ctx, gameID, playerID, x, y, node)
+		result, err = s.strikeOnce(ctx, gameID, playerID, x, y, node, g)
 	}
 	result.DX, result.DY = dx, dy
 	return result, err
 }
 
-func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y int, node node) (StrikeResult, error) {
+func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y int, node node, g game.Game) (StrikeResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return StrikeResult{}, err
@@ -208,7 +208,7 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 	}
 	power := damage.Strike(equipment.Find(hand).Bonus, node.Effective...)
 	if node.Target.RegionLocked {
-		if err := mapstate.LockBuilding(ctx, tx, gameID, x, y); err != nil {
+		if err := mapstate.LockStrike(ctx, tx, gameID, x, y, node.Target.PresentValue); err != nil {
 			return StrikeResult{}, err
 		}
 	}
@@ -230,7 +230,11 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 	var extra []mapstate.Cell
 
 	if hit.Broken && node.Target.RegionLocked {
-		extra, err = mapstate.Collapse(ctx, tx, gameID, x, y, node.Target.PresentValue)
+		if mapstate.IsBridgePart(node.Target.PresentValue) {
+			extra, err = mapstate.SinkBridge(ctx, tx, gameID, x, y, g.GeneratorVersion, g.WorldSeed)
+		} else {
+			extra, err = mapstate.Collapse(ctx, tx, gameID, x, y, node.Target.PresentValue)
+		}
 		if err != nil {
 			return StrikeResult{}, err
 		}
@@ -253,7 +257,7 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 	}
 	cell := brokenNode(x, y, node.Target)
 	if len(extra) > 0 && extra[0].X == x && extra[0].Y == y {
-		// A post may occupy the first roof cell. Publish its changes together.
+		// A post may occupy the first roof or bridge cell. Publish its changes together.
 		for layer, value := range extra[0].Layers {
 			cell.Layers[layer] = value
 		}

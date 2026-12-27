@@ -63,6 +63,13 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 	layer := PlacementLayer(kind)
 	occupied := (layer == LayerFloor && floor) || (layer == LayerFeature && feature)
 	ground := base.Terrain == "grass" || base.Terrain == "stone-shards"
+	if kind == BridgePost {
+		if base.Terrain != "water" || feature || floor {
+			return false, nil
+		}
+		err = upsertCell(ctx, tx, gameID, x, y, layer, &kind)
+		return err == nil, err
+	}
 	if occupied || base.Tree || !ground || (base.Flora != "" && base.Flora != "grass-1") {
 		return false, nil
 	}

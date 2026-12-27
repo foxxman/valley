@@ -34,6 +34,7 @@ func TestRoofRecipes(t *testing.T) {
 		cost, count    int
 	}{
 		{"wood-post", "wood", 2, 1},
+		{"wood-bridge", "wood", 2, 1},
 		{"roof-tile", "stone", 1, 2},
 	} {
 		r, ok := Find(tc.slug)

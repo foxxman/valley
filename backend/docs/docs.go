@@ -737,7 +737,7 @@ const docTemplate = `{
                         "AccessCookie": []
                     }
                 ],
-                "description": "Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y), в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.",
+                "description": "Для wood-bridge и wood-bridge-v передайте bridgePlan со смещениями новых секций в порядке dx, затем dy.\nДля roof-tile передайте roofPlan со смещениями всех клеток от (x,y), в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1809,6 +1809,11 @@ const docTemplate = `{
                 "y"
             ],
             "properties": {
+                "bridgePlan": {
+                    "description": "Required for wood-bridge and wood-bridge-v. Sorted dx,dy offsets of new sections.",
+                    "type": "string",
+                    "example": "0,0;1,0"
+                },
                 "kind": {
                     "type": "string",
                     "enum": [
@@ -1821,7 +1826,9 @@ const docTemplate = `{
                         "wood-door",
                         "wood-door-v",
                         "wood-post",
-                        "roof-tile"
+                        "roof-tile",
+                        "wood-bridge",
+                        "wood-bridge-v"
                     ],
                     "example": "chest"
                 },
@@ -1963,7 +1970,9 @@ const docTemplate = `{
                         "wood-floor-v",
                         "workbench",
                         "chest",
-                        "wood-post"
+                        "wood-post",
+                        "bridge-post",
+                        "wood-bridge"
                     ],
                     "example": "tree"
                 },

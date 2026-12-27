@@ -237,6 +237,11 @@ definitions:
     type: object
   placeRequest:
     properties:
+      bridgePlan:
+        description: Required for wood-bridge and wood-bridge-v. Sorted dx,dy offsets
+          of new sections.
+        example: 0,0;1,0
+        type: string
       kind:
         enum:
         - chest
@@ -249,6 +254,8 @@ definitions:
         - wood-door-v
         - wood-post
         - roof-tile
+        - wood-bridge
+        - wood-bridge-v
         example: chest
         type: string
       roofPlan:
@@ -357,6 +364,8 @@ definitions:
         - workbench
         - chest
         - wood-post
+        - bridge-post
+        - wood-bridge
         example: tree
         type: string
       x:
@@ -885,8 +894,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y),
-        в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.
+      description: |-
+        Для wood-bridge и wood-bridge-v передайте bridgePlan со смещениями новых секций в порядке dx, затем dy.
+        Для roof-tile передайте roofPlan со смещениями всех клеток от (x,y), в порядке dx, затем dy. Например, 0,0;1,0 для двух клеток.
       parameters:
       - description: ID игры
         in: path

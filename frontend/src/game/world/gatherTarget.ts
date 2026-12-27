@@ -54,6 +54,8 @@ export type ActionTarget = {
 };
 
 export function buildingName(kind: string): string | null {
+  if (kind === 'wood-bridge') return 'секцию моста';
+  if (kind === 'bridge-post') return 'опору моста';
   if (kind === 'wood-post') return 'столб';
   if (isWall(kind)) return 'стену';
   if (isDoor(kind)) return 'дверь';
