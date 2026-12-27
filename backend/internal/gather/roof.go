@@ -46,7 +46,12 @@ func (s *Service) placeRoof(ctx context.Context, gameID, playerID string, x, y, 
 	return s.finishBatch(ctx, tx, gameID, playerID, cells)
 }
 
-func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y int, confirmed string) (Result, error) {
+func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y int, confirmed string) (out Result, actionErr error) {
+	finish, reserveErr := s.Vitals.Begin(gameID, playerID, 4, .15)
+	if reserveErr != nil {
+		return Result{}, reserveErr
+	}
+	defer func() { finish(actionErr == nil) }()
 	if _, err := s.games.Find(ctx, gameID); err != nil {
 		return Result{}, err
 	}

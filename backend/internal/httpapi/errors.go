@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"game/backend/internal/vitals"
 	"log/slog"
 	"net/http"
 
@@ -20,6 +21,7 @@ type apiFailure struct {
 }
 
 var serviceFailures = map[error]apiFailure{
+	vitals.ErrTired:             {409, "need_rest"},
 	gather.ErrRoofChanged:       {status: 409, code: "roof_changed"},
 	gather.ErrRoofCovered:       {status: 409, code: "roof_covered"},
 	gather.ErrRoofUnsupported:   {status: 409, code: "roof_unsupported"},
@@ -53,6 +55,7 @@ var serviceFailures = map[error]apiFailure{
 }
 
 var errorMessage = map[string]string{
+	"need_rest":           "Нужно отдохнуть или завершить отдых",
 	"roof_changed":        "Комната изменилась. Проверьте форму и стоимость крыши",
 	"roof_covered":        "Комната уже накрыта",
 	"roof_unsupported":    "Добавьте опоры в отмеченных местах",

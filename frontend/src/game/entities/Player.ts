@@ -1,3 +1,4 @@
+import { pace } from '../ui/vitals';
 import { railBlocks } from '../world/bridge';
 import { overlapCenter } from '../map/position';
 import Phaser from 'phaser';
@@ -65,9 +66,11 @@ export class Player {
   update(deltaMs: number): void {
     const mode = movementMode(this.sprite.scene.registry);
     const arrows = mode === 'normal' ? this.cursors : undefined;
-    if (mode !== 'paused') this.trackFacing(arrows);
+    this.pose.rest = this.sprite.scene.registry.get('vitals')?.rest;
+    const rest = this.pose.rest?.kind;
+    if (mode !== 'paused' && !rest) this.trackFacing(arrows);
     const swim = swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize);
-    if (mode !== 'paused') this.move(deltaMs, swim.inWater, arrows);
+    if (mode !== 'paused' && !rest) this.move(deltaMs, swim.inWater, arrows);
     this.pose.update(swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize), this.facing);
   }
 
@@ -93,7 +96,7 @@ export class Player {
       return;
     }
 
-    const moveSpeed = this.speed * (inWater ? SWIM_SPEED_FACTOR : 1);
+    const moveSpeed = this.speed * pace(this.sprite.scene.registry.get('vitals'),inWater,!!arrows?.shift.isDown) * (inWater ? SWIM_SPEED_FACTOR : 1);
     const length = Math.hypot(vx, vy);
     vx = (vx / length) * moveSpeed * delta;
     vy = (vy / length) * moveSpeed * delta;

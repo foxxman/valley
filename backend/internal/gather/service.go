@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"game/backend/internal/vitals"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -64,6 +65,7 @@ type StrikeResult struct {
 }
 
 type Service struct {
+	Vitals   *vitals.Service
 	pool     txBeginner
 	cells    Cells
 	bags     Bags
@@ -100,7 +102,12 @@ func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y 
 // Gather claims the flora cell and grants one item in a single transaction.
 // The cell is locked before the bag so two players cannot deadlock.
 // A full bag rolls the claim back and leaves the flower on the map.
-func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (Result, error) {
+func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (out Result, actionErr error) {
+	finish, reserveErr := s.Vitals.Begin(gameID, playerID, 0, 0)
+	if reserveErr != nil {
+		return Result{}, reserveErr
+	}
+	defer func() { finish(actionErr == nil) }()
 	if !mapstate.IsFlower(kind) {
 		return Result{}, ErrInvalidKind
 	}
@@ -211,6 +218,25 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 		return StrikeResult{}, err
 	}
 	power := damage.Strike(equipment.Find(hand).Bonus, node.Effective...)
+	cost, fatigue := 4., .15
+	if node.Target.PresentValue == "stone" {
+		fatigue = .2
+	}
+	if power > 1 {
+		cost, fatigue = 3, .1
+		if power >= 4 {
+			cost = 2
+		}
+	}
+	if node.Target.Layer == mapstate.LayerTorch {
+		cost, fatigue = 0, 0
+	}
+	finish, err := s.Vitals.Begin(gameID, playerID, cost, fatigue)
+	if err != nil {
+		return StrikeResult{}, err
+	}
+	paid := false
+	defer func() { finish(paid) }()
 	if node.Target.RegionLocked {
 		if err := mapstate.LockStrike(ctx, tx, gameID, x, y, node.Target.PresentValue); err != nil {
 			return StrikeResult{}, err
@@ -274,6 +300,7 @@ func (s *Service) strikeOnce(ctx context.Context, gameID, playerID string, x, y 
 		return StrikeResult{}, err
 	}
 
+	paid = true
 	result := StrikeResult{MainHand: hand, Broken: hit.Broken, Cell: cell, Cells: extra}
 	if hit.Broken {
 		result.Inventory = bag

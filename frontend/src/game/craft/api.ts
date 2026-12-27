@@ -7,6 +7,7 @@ const knownCodes: Record<string, CraftErrorCode> = {
   game_not_found: 'game_not_found',
   unauthorized: 'unauthorized',
   missing_ingredients: 'missing_ingredients',
+  need_rest: 'need_rest',
   bag_full: 'bag_full',
   station_required: 'station_required',
   unknown_recipe: 'unknown_recipe',

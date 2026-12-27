@@ -27,7 +27,7 @@ func door(kind string) bool {
 }
 
 func boundary(kind string) bool {
-	return kind == "wood-wall" || kind == "wood-wall-v" || door(kind)
+	return kind == "window" || kind == "wood-wall" || kind == "wood-wall-v" || door(kind)
 }
 
 func IsSupport(kind string) bool {
@@ -45,9 +45,9 @@ func (p point) adjacent() [4]point {
 	return [4]point{{p.x, p.y - 1}, {p.x + 1, p.y}, {p.x, p.y + 1}, {p.x - 1, p.y}}
 }
 
-// room walks the interior only. The queue starts at the selected cell, which
+// enclosed walks the interior only. The queue starts at the selected cell, which
 // is also the primary patch sent to the player.
-func (r roofPlan) room(start point) ([]point, error) {
+func (r roofPlan) enclosed(start point) ([]point, error) {
 	if boundary(r.supports[start]) {
 		return nil, ErrRoofOpen
 	}
@@ -93,6 +93,14 @@ func (r roofPlan) room(start point) ([]point, error) {
 	}
 	if !hasDoor {
 		return nil, ErrRoofDoor
+	}
+	return queue, nil
+}
+
+func (r roofPlan) room(start point) ([]point, error) {
+	queue, err := r.enclosed(start)
+	if err != nil {
+		return nil, err
 	}
 	if !r.supported(queue) {
 		return nil, ErrRoofUnsupported

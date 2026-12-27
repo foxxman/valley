@@ -43,7 +43,7 @@ export function clearPlacementPath(world: Pick<ChunkWorld, 'featureAt'>, x: numb
 }
 
 export function placementCells(world: ChunkWorld, player: Position, others: Position[], size: number, kind = '') {
-  const floor = kind === 'wood-floor' || kind === 'wood-floor-v';
+  const floor = kind === 'rug' || kind === 'wood-floor' || kind === 'wood-floor-v';
   const door = kind === 'wood-door' || kind === 'wood-door-v';
   const cx = Math.floor(player.x / size);
   const cy = Math.floor(player.y / size);

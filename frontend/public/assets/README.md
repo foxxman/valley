@@ -52,3 +52,5 @@ Generation: `generate-chunk/`.
 ### Деревянный мост
 
 В `buildings/bridge/` находятся спрайты 32×32. Кадры 00–15 кодируют открытые стороны битами север 1, восток 2, юг 4, запад 8. Кадры 16–31 повторяют маски с усиленными углами над столбом. Кадр 32 показывает опору до установки настила. Для предмета используется 10. Основа досок сгенерирована для игры, бортики и угловые крепления собраны по сетке.
+
+Оригинальные пиксельные предметы отдыха и интерьера (32×32, items/): straw-mat.png, sleeping-bag.png, campfire.png, chair.png, bed.png, soft-bed.png, royal-bed.png, window.png, stove.png, table.png, wardrobe.png, rug.png, nightstand.png, planter.png, painting.png.

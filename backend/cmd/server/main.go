@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"game/backend/internal/vitals"
 	"log/slog"
 	"net/http"
 	"os"
@@ -77,12 +78,17 @@ func run() error {
 	defer stopPositions()
 	world.Register(router)
 	cells := mapstate.NewRepository(pool)
+	needs := vitals.New(pool, router)
+	defer needs.Close()
 	sim := simulation.New(pool, cells)
+	sim.Vitals = needs
 	defer sim.Close()
 	world.SetSimulation(sim)
 	gathering := gather.NewService(pool, cells, bagRepo, games, world)
 	crafting := craft.NewService(pool, bagRepo, games, gathering)
 
+	gathering.Vitals = needs
+	crafting.Vitals = needs
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthcheck", health.NewHandler(pool))
 	httpapi.Register(mux, authService, httpapi.CookieConfig{

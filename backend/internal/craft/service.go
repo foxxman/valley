@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"game/backend/internal/vitals"
 
 	"github.com/jackc/pgx/v5"
 
@@ -56,6 +57,7 @@ type Stations interface {
 }
 
 type Service struct {
+	Vitals   *vitals.Service
 	stations Stations
 	pool     txBeginner
 	bags     Bags
@@ -104,7 +106,12 @@ func (s *Service) List(ctx context.Context, gameID string) ([]Listed, error) {
 
 // Craft spends the recipe and grants the result.
 // The bag is unchanged unless the whole exchange fits.
-func (s *Service) Craft(ctx context.Context, gameID, playerID, recipeSlug string, station *Station) (inventory.Inventory, error) {
+func (s *Service) Craft(ctx context.Context, gameID, playerID, recipeSlug string, station *Station) (out inventory.Inventory, actionErr error) {
+	finish, reserveErr := s.Vitals.Begin(gameID, playerID, 0, .2)
+	if reserveErr != nil {
+		return inventory.Inventory{}, reserveErr
+	}
+	defer func() { finish(actionErr == nil) }()
 	if _, err := s.games.Find(ctx, gameID); err != nil {
 		return inventory.Inventory{}, err
 	}

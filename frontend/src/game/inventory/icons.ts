@@ -1,3 +1,4 @@
+import { isFurnishing } from '../world/features';
 import { heldItem } from '../visual/heldItems';
 import { ASSET_URLS, AssetKey, buildingUrl } from '../assets';
 
@@ -20,5 +21,5 @@ const itemIcons: Record<string, string> = {
 };
 
 export function itemIconUrl(iconKey: string): string | undefined {
-  return heldItem(iconKey)?.icon ?? itemIcons[iconKey];
+  return heldItem(iconKey)?.icon ?? itemIcons[iconKey] ?? (isFurnishing(iconKey) ? ASSET_URLS[iconKey as AssetKey] : undefined);
 }

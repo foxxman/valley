@@ -18,6 +18,7 @@ const knownCodes: Record<string, MapErrorCode> = {
   roof_covered: 'roof_covered',
   missing_item: 'missing_item',
   already_taken: 'already_taken',
+  need_rest: 'need_rest',
   bag_full: 'bag_full',
   not_in_reach: 'not_in_reach',
   invalid_kind: 'invalid_kind',

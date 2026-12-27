@@ -17,6 +17,7 @@ export type CraftErrorCode =
   | 'game_not_found'
   | 'unauthorized'
   | 'missing_ingredients'
+  | 'need_rest'
   | 'bag_full'
   | 'station_required'
   | 'unknown_recipe'

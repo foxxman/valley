@@ -64,7 +64,10 @@ export class RemoteAvatar {
       this.sprite.y += dy * step;
     }
     this.pose.update(swimStateAt(this.world, this.sprite.x, this.sprite.y, this.tileSize));
-    this.label.setPosition(this.sprite.x, this.sprite.y - this.tileSize * 0.6);
+    const r = this.pose.rest;
+    if (r && !['sit','sleep','campfire'].includes(r.kind)) {
+      this.label.setPosition((r.x+.5)*this.tileSize, (r.y-.1)*this.tileSize);
+    } else this.label.setPosition(this.sprite.x, this.sprite.y - this.tileSize * 0.6);
   }
 
   setVisible(visible: boolean): void {

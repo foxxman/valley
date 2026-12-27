@@ -4,6 +4,7 @@ import { App } from './app/App';
 import '@fontsource/pixelify-sans/400.css';
 import '@fontsource/pixelify-sans/700.css';
 import './app/styles.css';
+import './game/ui/vitals.css';
 import { SessionProvider } from './auth/session';
 
 const root = document.querySelector<HTMLElement>('#app');
