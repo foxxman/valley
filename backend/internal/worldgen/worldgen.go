@@ -23,7 +23,9 @@ func At(version int, seed int64, x, y int) (Cell, error) {
 // Chunk uses the same version dispatch as At for bulk reads by the simulation.
 func Chunk(version int, seed int64, cx, cy int) ([ChunkSize * ChunkSize]Cell, error) {
 	generate := generateV1
-	if version == 2 {
+	if version == 3 {
+		generate = generateV3
+	} else if version == 2 {
 		generate = generateV2
 	} else if version != 1 {
 		return [ChunkSize * ChunkSize]Cell{}, fmt.Errorf("unsupported world generator version %d", version)

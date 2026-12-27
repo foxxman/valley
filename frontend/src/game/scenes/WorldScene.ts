@@ -26,7 +26,7 @@ import { ChunkWorld } from '../world/chunkWorld';
 import { FLORA_ASSET } from '../world/flora';
 import { actionTarget, buildingName, dismantleTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
 import { resolveTerrainVisual } from '../world/terrainVisual';
-import { GLINT, grassKey, INNER_TIP, registerGround, rockKey, shardKey } from '../visual/ground';
+import { GLINT, grassKey, INNER_TIP, registerGround, ROCK_VARIANTS, rockKey, shardKey } from '../visual/ground';
 import { grassTone, variation, VARIANTS } from '../visual/variation';
 import { registerTrees, TreeLayer } from '../visual/trees';
 import { TileType } from '../world/tiles';
@@ -631,10 +631,10 @@ export class WorldScene extends Phaser.Scene {
         if (visual.key === AssetKey.Grass || visual.key === AssetKey.Stone || visual.key === AssetKey.StoneShards) {
           drawStamp(grassKey(grassTone(this.world.seed, tx, ty), hash % VARIANTS), lx, ly, 0);
           if (visual.key === AssetKey.Stone) {
-            drawStamp(rockKey(hash % 3), lx, ly, 0);
+            drawStamp(rockKey(hash % ROCK_VARIANTS), lx, ly, 0);
           } else if (visual.key === AssetKey.StoneShards) {
-            // Ridges never cross a chunk edge. Only the inner ring is dense.
-            const nearRock = [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) =>
+            // V3 shards are always in the inner ring.
+            const nearRock = this.world.generatorVersion === 3 || [-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) =>
               lx + dx >= 0 && lx + dx < size &&
               chunk.tiles[(ly + dy) * size + lx + dx] === TileType.Stone));
             if ((hash >>> 8) % 100 < (nearRock ? 80 : 25)) {

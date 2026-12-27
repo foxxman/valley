@@ -403,3 +403,32 @@ func TestStrikeChecksJournalBeforeDamage(t *testing.T) {
 		t.Fatal("stone shards received damage")
 	}
 }
+
+func TestNewWorldUsesSharedV3Stone(t *testing.T) {
+	w := newWorld(t)
+	first, second := w.player(t), w.player(t)
+	ctx := context.Background()
+	games := game.NewRepository(w.pool)
+	created, err := games.Create(ctx, first, "Rock valley", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = w.pool.Exec(ctx, "DELETE FROM games WHERE id=$1::uuid", created.ID) })
+	if created.GeneratorVersion != 3 || created.WorldSeed != 42 {
+		t.Fatalf("unexpected world %+v", created)
+	}
+	w.gameID = created.ID
+	// This rock exists only in v3, across a negative chunk boundary.
+	const x, y = -155, 134
+	for i, id := range []string{first, second} {
+		w.stand(t, id, x, y-1)
+		result, err := w.svc.Strike(ctx, w.gameID, id, x, y, "stone")
+		if err != nil {
+			t.Fatal(err)
+		}
+		remaining := result.Cell.Layers[mapstate.LayerDurability]
+		if remaining == nil || *remaining != []string{"19", "18"}[i] {
+			t.Fatalf("unexpected durability %+v", result.Cell)
+		}
+	}
+}

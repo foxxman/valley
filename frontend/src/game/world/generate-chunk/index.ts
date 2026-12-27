@@ -1,3 +1,5 @@
+import { placeRocks } from './rocks';
+import { supportsGenerator } from '../version';
 import { fillWater } from './water';
 import { POND_CHANCE, RIDGE_CHANCE } from '../../../const/chunk';
 import { createRng, mixSeed } from '../../../utils/rng';
@@ -22,6 +24,7 @@ export function generateChunkTerrain(
   chunkSize: number,
   version = 1,
 ): ChunkTerrain {
+  if (!supportsGenerator(version) || (version === 3 && chunkSize !== 16)) throw new Error('Unsupported generator or chunk size');
   const cellCount = chunkSize * chunkSize;
   const tiles: TileType[] = new Array(cellCount).fill(TileType.Grass);
   const trees: boolean[] = new Array(cellCount).fill(false);
@@ -33,13 +36,15 @@ export function generateChunkTerrain(
   const spawnCy = Math.floor(chunkSize / 2);
 
   let interior: Uint8Array | undefined;
-  if (version === 2) {
+  if (version >= 2) {
     interior = fillWater(tiles, worldSeed, chunkX * chunkSize, chunkY * chunkSize, chunkSize);
   } else if (rng() < POND_CHANCE) {
     tryPlacePond(tiles, chunkSize, rng, isOrigin, spawnCx, spawnCy);
   }
 
-  if (rng() < RIDGE_CHANCE) {
+  if (version === 3) {
+    placeRocks(tiles, worldSeed, chunkX, chunkY, chunkSize);
+  } else if (rng() < RIDGE_CHANCE) {
     tryPlaceStoneRidge(tiles, chunkSize, rng, isOrigin, spawnCx, spawnCy);
   }
 
