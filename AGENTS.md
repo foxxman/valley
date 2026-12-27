@@ -24,6 +24,7 @@
 
 | Вопрос | Куда идти |
 | --- | --- |
+| Экраны, окна, кнопки, HUD и управление в меню | Для создания, изменения и ревью интерфейса используй [valley-ui](.agents/skills/valley-ui/SKILL.md) |
 | Совместимость карт и серверный генератор | `backend/WORLD.md`, `backend/internal/worldgen/`, `frontend/src/game/world/version.ts`. Эталоны v1 общие для Go и TS |
 | Возврат игрока | `backend/POSITION.md`, `frontend/src/game/map/position.ts` |
 | Область журнала 11×11 чанков | `backend/internal/mapstate/window.go`, `frontend/src/game/map/window.ts` |
