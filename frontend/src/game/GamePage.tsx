@@ -4,6 +4,7 @@ import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../auth/session';
 import { findGame } from '../games/api';
+import { settingsOpen } from './ui/pause';
 import { GameSettings } from '../games/GameSettings';
 import type { Game } from '../games/types';
 import { useInventory } from './inventory/useInventory';
@@ -213,9 +214,7 @@ export function GamePage() {
       onRefreshInventory: refreshInventory,
       onOpenChest: (target, nearby) => setStorage({target, nearby}),
       onToggleInventory: () => toggleInventoryRef.current(),
-      onCloseInventory: () => closeInventoryRef.current(),
       onToggleCraft: target => toggleCraftRef.current(target),
-      onCloseCraft: () => closeCraftRef.current(),
       onInventory: replaceInventory,
     });
     gameRef.current = world;
@@ -255,8 +254,9 @@ export function GamePage() {
     <div className="game-page">
       {progress < 100 && <WorldLoading progress={progress} />}
       <div ref={hostRef} className="game-host" />
-      <div className="corner-stack">
-        <GameSettings game={game} onRenamed={setGame} />
+      <div className="corner-stack" inert={progress < 100 || !!storage || inventoryOpen || craftOpen || !!placing}>
+        <GameSettings game={game} onRenamed={setGame}
+          onOpenChange={open => gameRef.current?.registry.set(settingsOpen, open)} />
         <button type="button" className="game-exit" onClick={() => navigate('/lobby')}>
           В лобби
         </button>

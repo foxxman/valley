@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../game/ui/dialogFocus';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createGame, deleteGame, findGame, listMyGames } from '../games/api';
 import { parseWorldSeed, worldSeedHint } from '../games/seed';
@@ -159,7 +160,7 @@ export function MyGamesDialog({
       setError('');
     }
     return (
-      <Modal title="Удалить мир?" onClose={cancel}>
+      <Modal key="confirm-delete" title="Удалить мир?" onClose={cancel}>
         <strong>{target.name}</strong>
         <span className="game-id">{target.id}</span>
         <p>Постройки и прогресс всех игроков в этом мире исчезнут навсегда.</p>
@@ -213,6 +214,7 @@ export function MyGamesDialog({
 }
 
 function Modal({ title, onClose, children }: Closeable & { title: string; children: ReactNode }) {
+  const dialog = useDialogFocus<HTMLElement>();
   useEffect(() => {
     function close(event: KeyboardEvent) {
       if (event.key === 'Escape') onClose();
@@ -224,6 +226,7 @@ function Modal({ title, onClose, children }: Closeable & { title: string; childr
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
+        ref={dialog}
         className="panel"
         role="dialog"
         aria-modal="true"

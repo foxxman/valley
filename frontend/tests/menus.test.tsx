@@ -61,6 +61,15 @@ function mount(t: TestContext) {
       act(async () => {
         win.dispatchEvent(new win.KeyboardEvent('keydown', { code, cancelable: true, ...options }));
       }),
+    // JSDOM has no default keyboard activation for buttons.
+    press: (code: string, options = {}) =>
+      act(async () => {
+        const target = document.activeElement as HTMLElement;
+        const event = new win.KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true, ...options });
+        if (target.dispatchEvent(event) && code === 'Enter' && target instanceof win.HTMLButtonElement) {
+          target.click();
+        }
+      }),
     click: (selector: string) =>
       act(async () => {
         const button = document.querySelector<HTMLButtonElement>(selector);
@@ -90,7 +99,7 @@ test('inventory supports chest and workbench placement, supports keyboard, cance
 });
 
 test('placement cancellation and blocked cells send nothing, confirmation uses selected slot and tile', async (t) => {
-  const { render, key, install } = mount(t);
+  const { render, key, install, press } = mount(t);
   const cells = Array.from({ length: 25 }, (_, i) => ({
     x: (i % 5) - 2,
     y: Math.floor(i / 5) - 2,
@@ -116,11 +125,18 @@ test('placement cancellation and blocked cells send nothing, confirmation uses s
   assert.equal(posts.length, 0);
   await render(null);
   await render(dialog);
+  await press('Tab', { shiftKey: true });
+  assert.match(document.activeElement?.textContent ?? '', /Отмена/);
+  await press('Enter');
+  assert.equal(closed, 2);
+  assert.equal(posts.length, 0);
+  await render(null);
+  await render(dialog);
   await key('ArrowRight');
   await key('KeyE');
   assert.deepEqual(posts, [['/api/games/g/actions/place', { x: 1, y: 1, kind: 'workbench', slot: 2 }]]);
   assert.deepEqual(applied, [result]);
-  assert.equal(closed, 2);
+  assert.equal(closed, 3);
 });
 
 test('craft menu uses current selection, prevents held Enter and sends station only at workbench', async (t) => {
@@ -658,6 +674,7 @@ test('world deletion checks owner, allows cancellation, retry and removes only t
   );
   assert.equal(document.querySelectorAll('.danger').length, 1);
   await click('.danger');
+  assert.equal(document.activeElement?.textContent, 'Отмена');
   await click('.actions button');
   assert.deepEqual(calls, []);
   await click('.danger');
@@ -683,7 +700,7 @@ test('world loading shows current stage and respects reduced motion', async (t) 
 });
 
 test('creating a world opens play immediately and returning to the lobby removes world settings', async (t) => {
-  const { render, click, install } = mount(t);
+  const { render, click, install, press } = mount(t);
   // React DOM loads before JSDOM and uses its legacy input listener on autofocus.
   Object.assign(window.HTMLInputElement.prototype, { attachEvent: noop, detachEvent: noop });
   const owner = { id: 'player', login: 'fox' };
@@ -721,12 +738,19 @@ test('creating a world opens play immediately and returning to the lobby removes
   assert.ok(document.querySelector('#playing'));
   await click('.settings-anchor > button');
   assert.equal(document.querySelector<HTMLInputElement>('.corner-panel input')?.value, game.name);
+  assert.equal(document.activeElement?.tagName, 'INPUT');
+  await press('Tab', { shiftKey: true });
+  assert.match(document.activeElement?.textContent ?? '', /Закрыть/);
+  await press('Escape');
+  assert.equal(document.querySelector('.corner-panel'), null);
+  await click('.settings-anchor > button');
   await click('.exit');
   assert.ok(document.querySelector('.menu'));
   assert.equal(document.querySelectorAll('.settings-anchor').length, 0);
   assert.doesNotMatch(document.body.textContent!, /Настройки игры/);
   await click('.menu button');
-  await click('.dialog-form .secondary');
+  await press('Escape');
+  assert.equal(document.activeElement?.textContent, 'Создать мир');
   assert.doesNotMatch(document.body.textContent!, /Настройки игры/);
 });
 
@@ -746,4 +770,118 @@ test('game buttons keep keyboard focus without drawing a focus outline', async (
     assert.equal(document.activeElement, button);
     assert.equal(window.getComputedStyle(button).outline, 'none');
   }
+});
+
+test('Q stows any held item without placing the selected torch, even from an empty slot', async t => {
+  const { render, key } = mount(t);
+  const changes: number[][] = [];
+  const placed: number[] = [];
+  const draw = (mainHand: string) => render(<InventoryModal
+    view={{ status: 'ready', inventory: { capacity: 20, bagVersion: 9, mainHand, slots: [slot('torch')] } }}
+    onPlace={item => placed.push(item.index)} onClose={noop}
+    onEquip={async (index, version) => { changes.push([index, version]); }} />);
+  await draw('torch');
+  await key('KeyQ');
+  await key('KeyQ', { repeat: true });
+  await key('KeyQ', { ctrlKey: true });
+  await key('ArrowRight');
+  await draw('stone-pickaxe');
+  await key('KeyQ');
+  await draw('');
+  await key('KeyQ');
+  assert.deepEqual(changes, [[-1, 9], [-1, 9]]);
+  assert.deepEqual(placed, []);
+});
+
+test('arrows reach the hand and return to the same column, including after a failed stow', async t => {
+  const { render, key } = mount(t);
+  const changes: number[] = [];
+  await render(<InventoryModal onClose={noop} onPlace={noop}
+    view={{status:'ready', inventory:{...bag, mainHand:'wood-axe', bagVersion: 3}}}
+    onEquip={async index => { changes.push(index); return 'Нет места'; }} />);
+  await key('ArrowRight');
+  await key('ArrowUp');
+  assert.equal(document.activeElement?.id, 'stow');
+  await key('KeyE');
+  assert.deepEqual(changes, [-1]);
+  assert.equal(document.querySelector('[role=alert]')?.textContent, 'Нет места');
+  await key('ArrowDown');
+  assert.equal(document.activeElement?.getAttribute('aria-label'), '2. chest');
+  await key('ArrowLeft');
+  await key('Tab', {shiftKey:true});
+  assert.equal(document.activeElement?.id, 'stow');
+  await key('Enter');
+  assert.deepEqual(changes, [-1, -1]);
+});
+
+test('torch grid and focused action buttons keep separate Enter and E actions', async t => {
+  const { render, press } = mount(t);
+  const actions: string[] = [];
+  await render(<InventoryModal view={{status:'ready',inventory:{...bag,bagVersion:6,slots:[slot('torch')]}}}
+    onPlace={() => actions.push('place')} onClose={() => actions.push('close')}
+    onEquip={async () => { actions.push('equip'); }} />);
+  await press('Enter');
+  await press('KeyE');
+  await press('Tab');
+  await press('Tab');
+  await press('Enter');
+  await press('Tab');
+  await press('Enter');
+  assert.deepEqual(actions, ['place', 'equip', 'equip', 'close']);
+});
+
+test('craft categories, selection and close work by keyboard without accidental crafting', async t => {
+  const {render, press, install} = mount(t);
+  const actions: string[] = [];
+  const recipes = ['chest','wood-axe'].map(slug => ({
+    slug, result: {...slot(slug).item, quantity:1}, ingredients:[{...slot('wood').item,quantity:1}],
+  }));
+  install('fetch', async (_, init) => {
+    actions.push(JSON.parse(init.body).recipe);
+    return Response.json(bag);
+  });
+  await render(<CraftModal gameId="g" inventory={inventory} recipes={{status:'ready',recipes}}
+    onInventory={noop} onClose={() => actions.push('close')} onRefreshInventory={noop} />);
+  await press('Tab', {shiftKey:true});
+  assert.equal(document.activeElement?.textContent,'Инструменты');
+  await press('Enter');
+  assert.match(document.activeElement?.textContent ?? '', /wood-axe/);
+  await press('NumpadEnter');
+  await press('Tab');
+  await press('Tab');
+  await press('Enter');
+  assert.deepEqual(actions,['wood-axe','close']);
+});
+
+test('Tab can reach retry on chest read failure and skip empty cells after recovery', async t => {
+  const {render, press, install} = mount(t);
+  let fail = true;
+  install('fetch',async () => fail ? Response.json({error:{message:'offline'}},{status:500}) : Response.json(bag));
+  const target = {x:1,y:2};
+  await render(<StorageModal game={{events:new EventEmitter()}} gameId="g" target={target}
+    nearby={[target]} onBag={noop} onRefreshInventory={noop} close={noop}/>);
+  await press('Tab');
+  assert.equal(document.activeElement?.textContent, 'Повторить');
+  fail = false;
+  await press('Enter');
+  assert.equal(document.querySelectorAll('.inventory-cell[tabindex="0"]').length,2);
+  await press('Tab');
+  assert.match(document.activeElement?.getAttribute('aria-label') ?? '', /Сундук/);
+  await press('Tab', {shiftKey:true});
+  assert.match(document.activeElement?.getAttribute('aria-label') ?? '', /Рюкзак/);
+});
+
+test('stow never sends a second request while equipment is pending', async t => {
+  const {render, press} = mount(t);
+  const calls: number[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  await render(<InventoryModal view={{status:'ready',inventory:{...bag,bagVersion:4,mainHand:'torch'}}}
+    onPlace={noop} onClose={noop} onEquip={async index => { calls.push(index); await pending; }} />);
+  await press('KeyQ');
+  await press('KeyQ');
+  assert.deepEqual(calls, [-1]);
+  await act(async () => finish());
+  await press('KeyQ');
+  assert.deepEqual(calls, [-1, -1]);
 });

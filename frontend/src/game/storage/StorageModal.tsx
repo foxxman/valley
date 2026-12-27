@@ -1,3 +1,4 @@
+import { modified, useDialogFocus } from '../ui/dialogFocus';
 import type Phaser from 'phaser';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { itemIconUrl } from '../inventory/icons';
@@ -21,6 +22,7 @@ const message = (error: unknown) => error instanceof Error && error.name === 'Er
   ? error.message : 'Не удалось связаться с сервером';
 
 export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInventory, inventory, close }: Props) {
+  const dialog = useDialogFocus<HTMLElement>();
   const right = chestID(target);
   const [left, setLeft] = useState('bag');
   const [containers, setViews] = useState<Inventory[]>([]);
@@ -67,6 +69,10 @@ export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInv
     };
   }, [game, left, right, refresh]);
 
+  useEffect(() => {
+    if (views.length) dialog.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
+  }, [dialog, panel, index, views.length]);
+
   function choose(side: number, cell: number) {
     if (writing.current) return;
     setPanel(side);
@@ -106,14 +112,14 @@ export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInv
 
   useEffect(() => {
     function key(event: KeyboardEvent) {
+      if (modified(event)) return;
       const code = event.code;
       if (code === 'Escape') {
         if (!writing.current) close();
       } else if (event.target instanceof HTMLSelectElement) return;
       else if (code === 'KeyQ' && alternatives.length) {
         if (!event.repeat) switchLeft(alternatives[alternatives.indexOf(left) + 1] ?? 'bag');
-      } else if (code === 'Tab') choose(other, index);
-      else if (code.startsWith('Arrow')) {
+      } else if (code.startsWith('Arrow')) {
         const next = moveStorageSelection(panel, index, code, views);
         choose(next.panel, next.index);
       } else if (code === 'KeyE') {
@@ -129,7 +135,7 @@ export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInv
   const direction = panel === 0 ? '→' : '←';
   return (
     <div className="modal-backdrop" onMouseDown={() => { if (!writing.current) close(); }}>
-      <section className="panel storage-panel" role="dialog" aria-modal="true" aria-label="Общий сундук"
+      <section ref={dialog} className="panel storage-panel" role="dialog" aria-modal="true" aria-label="Общий сундук"
         onMouseDown={e => e.stopPropagation()}>
         <header><h2>Общий сундук</h2><button disabled={busy} onClick={close}>Закрыть · Esc</button></header>
         <div className="storage-pair">
@@ -140,10 +146,9 @@ export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInv
             return <section key={name} className={panel === side ? 'active' : ''}>
               <header>
                 {side === 0 && alternatives.length > 0
-                  ? <select aria-label="Левое хранилище" value={left} disabled={busy} onChange={e => {
-                    switchLeft(e.target.value);
-                    e.target.blur();
-                  }}>
+                  ? <select aria-label="Левое хранилище" value={left} disabled={busy}
+                    onKeyDown={event => event.stopPropagation()}
+                    onChange={e => switchLeft(e.target.value)}>
                     <option value="bag">Рюкзак</option>
                     {alternatives.map(key => <option key={key} value={key}>Сундук · {key}</option>)}
                   </select> : <strong>{title}</strong>}
@@ -155,6 +160,8 @@ export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInv
                   const entry = occupied.get(i);
                   const label = entry ? `${entry.item.name} × ${entry.quantity}` : 'Пусто';
                   return <button type="button" key={i} className="inventory-cell" title={label}
+                    tabIndex={i === index ? 0 : -1}
+                    onFocus={() => { if (panel !== side && i === index) choose(side, i); }}
                     aria-label={`${title}, ${i + 1}. ${label}`} aria-pressed={panel === side && index === i}
                     onClick={() => choose(side, i)}>
                     {entry && <img src={itemIconUrl(entry.item.iconKey)} alt="" />}
@@ -170,7 +177,7 @@ export function StorageModal({ game, gameId, target, nearby, onBag, onRefreshInv
             <strong>{slot ? `${slot.item.name} × ${slot.quantity}` : views.length ? 'Выберите предмет' : 'Загрузка…'}</strong>
             <small>{failed || notice || (busy ? 'Перенос…' : slot && room < slot.quantity
               ? room ? 'Хватит места только для части стопки' : 'Нет места в другом хранилище'
-              : 'Стрелки — выбор · Tab — смена стороны')}</small>
+              : 'Стрелки — выбор · Tab / Shift+Tab — панели и кнопки')}</small>
           </div>
           <div className="actions">
             {failed ? <button onClick={() => void refresh()}>Повторить</button> : <>
