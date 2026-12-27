@@ -44,3 +44,16 @@ test('meadow tones are reproducible and vary gradually, including across negativ
   }
   assert.equal(tones.size, GRASS_TONES);
 });
+
+test('channel and end textures face the actual openings, including at the origin seam', () => {
+  const world = new ChunkWorld(42, 16, 3);
+  const directions = [[0,1],[-1,0],[0,-1],[1,0]];
+  world.applyCell({x:0,y:0,layers:{terrain:TileType.Water}});
+  for (const openings of [[], [0], [1], [2], [3], [0,2], [1,3]]) {
+    directions.forEach(([x,y], i) => world.applyCell({
+      x, y, layers: {terrain: openings.includes(i) ? TileType.Water : TileType.Stone},
+    }));
+    const key = [AssetKey.ShorePool, AssetKey.ShoreEnd, AssetKey.ShoreChannel][openings.length];
+    assert.deepEqual(resolveTerrainVisual(world, 0, 0), {key, angle:(openings[0] ?? 0)*90});
+  }
+});

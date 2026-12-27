@@ -45,6 +45,10 @@ func waterAt(seed uint32, x, y float64) bool {
 }
 
 func generateV2(seed uint32, cx, cy int) [ChunkSize * ChunkSize]Cell {
+	return generateWetWorld(seed, cx, cy, false)
+}
+
+func generateWetWorld(seed uint32, cx, cy int, regionalRocks bool) [ChunkSize * ChunkSize]Cell {
 	g := newGenerator(seed, cx, cy)
 	const stride = ChunkSize + 2
 	var mask [stride * stride]int
@@ -65,7 +69,9 @@ func generateV2(seed uint32, cx, cy int) [ChunkSize * ChunkSize]Cell {
 			g.cells[i].Terrain = "water"
 		}
 	}
-	if g.draw() < 0.5 {
+	if regionalRocks {
+		g.rocks(seed, cx, cy)
+	} else if g.draw() < 0.5 {
 		g.ridge()
 	}
 	g.decorate(&interior)
