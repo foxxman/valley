@@ -79,7 +79,7 @@ export class Minimap {
 
   /**
    * @param localColor — server-assigned color of this connection; null until it arrives.
-   * @param markers — other players. Do not include the local player.
+   * @param markers — other players and human NPCs. Do not include the local player.
    */
   update(
     world: ChunkWorld,

@@ -32,8 +32,10 @@ func (h *wanderer) relocate(t tile) {
 
 func (h *wanderer) due(now time.Duration) bool { return now >= h.until }
 
+func (*wanderer) kind() string { return "human" }
+
 func (h *wanderer) view() View {
-	v := View{ID: h.id, Kind: "human", Behavior: "wanderer", point: h.pos, Facing: h.facing, State: h.state}
+	v := View{ID: h.id, Kind: h.kind(), Behavior: "wanderer", point: h.pos, Facing: h.facing, State: h.state}
 	if len(h.path) > 0 {
 		goal := h.path[len(h.path)-1].center()
 		v.Target = &goal

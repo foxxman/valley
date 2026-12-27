@@ -35,8 +35,10 @@ func newRabbit(id string, home tile, seed int64) *rabbit {
 		rng: rand.New(rand.NewPCG(uint64(seed), uint64(home.x)<<32|uint64(uint32(home.y))))}
 }
 
+func (*rabbit) kind() string { return "rabbit" }
+
 func (r *rabbit) view() View {
-	v := View{ID: r.id, Kind: "rabbit", point: r.pos, Facing: r.facing, State: r.state}
+	v := View{ID: r.id, Kind: r.kind(), point: r.pos, Facing: r.facing, State: r.state}
 	if len(r.path) > 0 {
 		dest := r.path[len(r.path)-1].center()
 		v.Target = &dest
@@ -61,21 +63,21 @@ func (r *rabbit) wait(state string, now time.Duration, minimum int) {
 	r.until = now + time.Duration(minimum)*time.Second + time.Duration(r.rng.Int64N(int64(4*time.Second)))
 }
 
-// Perception always precedes scheduled work. A close player or strike
+// Perception always precedes scheduled work. A nearby human or strike
 // interrupts even a long graze without waiting for its deadline.
-func (r *rabbit) step(now, dt time.Duration, players, noises []point, walkable func(tile) bool) {
-	player, d := nearest(r.pos, players)
+func (r *rabbit) step(now, dt time.Duration, people, noises []point, walkable func(tile) bool) {
+	human, d := nearest(r.pos, people)
 	if noise, n := nearest(r.pos, noises); n <= hearingRadius {
 		r.heard = noise
 		r.noiseUntil = now + 750*time.Millisecond
 	}
 	noisy := now < r.noiseUntil
 	if noisy || d <= panicRadius || (r.state == "flee" && d < safeRadius) {
-		threat := player
+		threat := human
 		if noisy && distance(r.pos, r.heard) < d {
 			threat = r.heard
 		}
-		r.escape(now, dt, threat, players, noisy, walkable)
+		r.escape(now, dt, threat, people, noisy, walkable)
 		return
 	}
 	if r.state == "flee" {
@@ -84,7 +86,7 @@ func (r *rabbit) step(now, dt time.Duration, players, noises []point, walkable f
 		return
 	}
 	if d <= alarmRadius {
-		r.state, r.path, r.facing = "alert", nil, direction(r.pos, player)
+		r.state, r.path, r.facing = "alert", nil, direction(r.pos, human)
 		return
 	}
 	if r.state == "alert" || r.until == 0 {
@@ -134,9 +136,9 @@ func (r *rabbit) step(now, dt time.Duration, players, noises []point, walkable f
 	}
 }
 
-func (r *rabbit) escape(now, dt time.Duration, threat point, players []point, noisy bool, walkable func(tile) bool) {
+func (r *rabbit) escape(now, dt time.Duration, threat point, people []point, noisy bool, walkable func(tile) bool) {
 	clearance := func(p point) float64 {
-		_, d := nearest(p, players)
+		_, d := nearest(p, people)
 		if noisy {
 			d = min(d, distance(p, r.heard))
 		}
@@ -179,6 +181,6 @@ func (r *rabbit) relocate(t tile) {
 
 func (*rabbit) canSwim() bool       { return false }
 func (*rabbit) sensesThreats() bool { return true }
-func (r *rabbit) update(now, dt time.Duration, players, noises []point, g grid) {
-	r.step(now, dt, players, noises, g.walkable)
+func (r *rabbit) update(now, dt time.Duration, people, noises []point, g grid) {
+	r.step(now, dt, people, noises, g.walkable)
 }

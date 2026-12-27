@@ -154,3 +154,18 @@ test('wanderer uses avatar poses, clips on the interpolated water tile and hides
   manager.destroy();
   assert.ok(images.every(image => image.destroyed));
 });
+
+test('black human markers follow interpolated tiles, exclude rabbits and disappear with the NPC', () => {
+  const { scene } = fakeScene();
+  const manager = new NpcManager(scene, 32, { getTileAt: () => 'grass', featureAt: () => null });
+  manager.replace([bunny, human]);
+  assert.deepEqual(manager.humanMarkers(), [{ tileX: 0, tileY: 0, color: 0x000000 }]);
+  manager.replace([bunny, { ...human, state: 'walk', x: -16 }]);
+  manager.update(25, 25, null, human);
+  assert.equal(manager.humanMarkers()[0].tileX, 0);
+  manager.update(100, 75, null, human);
+  assert.deepEqual(manager.humanMarkers(), [{ tileX: -1, tileY: 0, color: 0x000000 }]);
+  manager.replace([bunny]);
+  assert.deepEqual(manager.humanMarkers(), []);
+  manager.destroy();
+});
