@@ -20,6 +20,8 @@
 
 Игра задаётся парой `worldSeed` и `generatorVersion`. Клиент рисует мир, Go воспроизводит исходную клетку при добыче и проверяет журнал `map_cells` под блокировкой. Живые позиции хранятся в памяти, точки возврата — в `player_positions` по паре игрок + игра.
 
+Сутки, погода, свет, факелы и реакция NPC описаны в [WEATHER.md](WEATHER.md). Там собраны параметры, сетевой контракт, карта исходников и сценарии проверки.
+
 ## Куда смотреть
 
 | Вопрос | Куда идти |
@@ -37,6 +39,11 @@
 | Ходьба, взгляд, коллизии | `frontend/src/game/entities/Player.ts` |
 | Чужой спрайт, в том числе в воде | `frontend/src/game/entities/RemoteAvatar.ts`, `frontend/src/game/entities/swim.ts` |
 | Симуляция, зайцы и странники | `backend/SIMULATION.md`, `backend/internal/simulation/`, `frontend/src/game/npc/` |
+| Сутки, погода, луна, часы под мини-картой | [WEATHER.md](WEATHER.md#часы-и-синхронизация), `backend/internal/simulation/climate.go`, `frontend/src/game/visual/sky.ts`, `frontend/src/game/visual/Atmosphere.ts` |
+| Укрытия, туман, гроза и двери странников | [Поведение NPC](WEATHER.md#поведение-npc), `backend/internal/simulation/{wanderer,rabbit,doors,terrain}.go`, `backend/cmd/server/main.go` |
+| Факел в руке, в воде и на опоре | [Факелы](WEATHER.md#факелы), `backend/internal/inventory/equipment.go`, `backend/internal/mapstate/place.go`, `frontend/src/game/visual/avatar.ts` |
+| Мягкие тени, суммирование света | [Тени и перекрытие света](WEATHER.md#тени-и-перекрытие-света), `frontend/src/game/visual/torchLight.ts`, `frontend/tests/torchLight.test.ts` |
+| Постройки, крыши, завалы и мосты | `frontend/src/game/placement/`, `frontend/src/game/roof/`, `frontend/src/game/world/bridge.ts`, `backend/internal/mapstate/` |
 | Мини-карта | `frontend/src/game/ui/Minimap.ts` |
 | Ключи текстур мира | `frontend/src/game/assets.ts` |
 | Иконка предмета в рюкзаке | `frontend/src/game/inventory/icons.ts` |
@@ -45,7 +52,7 @@
 | Модалка инвентаря | `frontend/src/game/inventory/` |
 | Крафт и рецепты | `frontend/src/game/craft/`, `backend/internal/craft/`. Тултип — `frontend/src/game/ui/Tooltip.tsx` |
 | HTTP журнала, сбора и удара на клиенте | `frontend/src/game/map/api.ts` |
-| Какая клетка под клавишей E | `frontend/src/game/world/gatherTarget.ts` |
+| Какая клетка под клавишей E | Сначала `WorldScene.currentTarget` проверяет факел, затем `frontend/src/game/world/gatherTarget.ts` выбирает другие цели |
 | WebSocket, чужие координаты, конверт `map` | `frontend/src/game/net/channel.ts`, `backend/internal/realtime/`, `backend/internal/presence/` |
 | Сборка процесса | `backend/cmd/server/main.go` |
 | Роуты | `backend/internal/httpapi/` — `auth.go`, `games.go`, `inventory.go`, `map.go`, `craft.go`, `realtime.go`, `swagger.go` |
@@ -53,7 +60,7 @@
 | Рецепты | `backend/internal/craft/recipes.go`. Хватит ли места после списания — `backend/internal/inventory/exchange.go` |
 | Журнал клеток | `backend/internal/mapstate/` |
 | Рюкзак и выдача предмета | `backend/internal/inventory/` |
-| Миграции `001`…`019` | `backend/internal/db/migrations/` |
+| Миграции `001`…`021` (019 часы, 020 мосты, 021 факелы) | `backend/internal/db/migrations/` |
 | Конфиг сервера | `backend/internal/config/config.go`, корневой `.env.example` |
 | Swagger | `GET /swagger/index.html`, спека в `backend/docs/` |
 | CI на PR и push в `main` | `.github/workflows/ci.yml`: `go vet`, `go test -race` с Postgres, `npm run build`, `npm test` |
@@ -64,7 +71,9 @@
 
 Источник правды по удару — `backend/internal/gather/nodes.go`. Клиентская полоска читает полную прочность из `frontend/src/game/world/nodes.ts`. Если числа разойдутся, верен сервер.
 
-- Урон голой руки — 1. Инструментов нет.
+- Сутки занимают 24 активные минуты, старт в 08:00. Часы останавливаются после выхода последнего игрока. Погода общая для мира. Она меняет картинку и поведение NPC, характеристики игрока сохраняются.
+- Один факел за 1 `wood`, стопка до 20. Горит постоянно. E в инвентаре занимает руку, Enter начинает установку из стопки. В мире E снимает факел. Слой `torch` независим от опоры.
+- Урон голой руки или руки с факелом — 1. Для подходящих целей деревянный топор или кирка добавляют 1, каменные добавляют 3. См. `backend/internal/equipment/definitions.go`. Числа ударов ниже приведены для голой руки.
 - Дерево: 10 ударов, дроп 4 `wood`, слой `tree` очищается.
 - Сплошной камень: 20 ударов, дроп 5 `stone`, `terrain` становится `grass`. Осколки не добываются.
 - Цветы `flower-0`…`flower-3` собираются одним запросом, без прочности. Трава и кувшинки не собираются.
@@ -77,4 +86,4 @@
 
 ## Чего в игре нет
 
-Не описывай как готовое: инструменты, выбрасывание предметов, демонтаж сундука, постройки, снос прудов, чат, друзей, бой, поселения NPC. Слой `feature` отображает chest и workbench.
+Пока отсутствуют выбрасывание предметов, снос прудов, чат, друзья, бой и поселения NPC. Сезоны, ветер, звук и влияние погоды на характеристики игрока [отложены](WEATHER.md#что-отложено).
