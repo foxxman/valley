@@ -73,7 +73,7 @@ export function placementCells(world: ChunkWorld, player: Position, others: Posi
     if (kind === 'torch') {
       const mount = isWall(feature) || feature === 'wood-post';
       return { x, y, free: (!feature || (mount && cy > y)) && !world.torchAt(x,y)
-        && !world.hasTreeAt(x,y) && !world.rubbleAt(x,y) && (!flora || flora === FloraKind.Grass1)
+        && !world.hasTreeAt(x,y) && !world.rubbleAt(x,y) && (!flora || flora === FloraKind.Grass1 || flora === FloraKind.BerryBush)
         && (terrain === TileType.Grass || terrain === TileType.StoneShards) };
     }
     const free = (floor || !world.torchAt?.(x,y)) && (floor || x !== cx || y !== cy)
@@ -81,7 +81,7 @@ export function placementCells(world: ChunkWorld, player: Position, others: Posi
       && !world.hasTreeAt(x, y) && !world.rubbleAt(x, y) && !(floor ? world.floorAt(x, y) : feature)
       && (!(door || isWall(kind)) || !world.roofAt(x, y))
       && (!door || supportsDoor(world.featureAt.bind(world), x, y, kind.endsWith('-v')))
-      && (!flora || flora === FloraKind.Grass1)
+      && (!flora || flora === FloraKind.Grass1 || flora === FloraKind.BerryBush)
       && (floor || !players.some(p => Math.abs(p.x / size - (x + 0.5)) <= 0.8 && Math.abs(p.y / size - (y + 0.5)) <= 0.8));
     return { x, y, free };
   });

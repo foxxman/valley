@@ -1,3 +1,4 @@
+import { ChunkWorld } from '../src/game/world/chunkWorld';
 import { FloraKind, wildBerries } from '../src/game/world/flora';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,4 +67,23 @@ test('wild berry overlays match negative coordinates and respect action priority
   assert.equal(target(false)?.kind, 'berries');
   assert.equal(target(true)?.kind, 'tree');
   assert.ok(existsSync('public/assets/vegetation/berries.png'));
+});
+
+test('harvest leaves a visible bush until the shared ripening patch arrives', () => {
+  const world = new ChunkWorld(152, 16, 3);
+  const target = () => actionTarget(world.floraAt.bind(world), () => false, () => 'grass',
+    5, 8, { x: 1, y: 0 }, () => null);
+  world.ensureChunk(0, 0);
+  assert.equal(target()?.kind, 'berries');
+  const picked = { x: 5, y: 8, layers: { flora: 'berry-bush' } };
+  world.applyCell(picked);
+  assert.equal(world.floraAt(5, 8), FloraKind.BerryBush);
+  assert.equal(target(), null);
+  assert.ok(existsSync('public/assets/vegetation/berry_bush.png'));
+  const restored = new ChunkWorld(152, 16, 3);
+  restored.loadCells([picked]);
+  restored.ensureChunk(0, 0);
+  assert.equal(restored.floraAt(5, 8), FloraKind.BerryBush);
+  world.applyCell({ x: 5, y: 8, layers: { flora: 'grass-1' } });
+  assert.equal(target()?.kind, 'berries');
 });

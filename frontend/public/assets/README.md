@@ -55,4 +55,4 @@ Generation: `generate-chunk/`.
 
 Оригинальные пиксельные предметы отдыха и интерьера (32×32, items/): straw-mat.png, sleeping-bag.png, campfire.png, chair.png, bed.png, soft-bed.png, royal-bed.png, window.png, stove.png, table.png, wardrobe.png, rug.png, nightstand.png, planter.png, painting.png.
 
-`vegetation/berries.png` — оригинальный пиксельный куст диких ягод 32×32, ключ berries.
+`vegetation/berries.png` — оригинальный пиксельный куст диких ягод 32×32, ключ berries. `vegetation/berry_bush.png` — тот же куст без плодов после сбора, ключ berry-bush.

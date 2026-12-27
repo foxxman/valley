@@ -85,7 +85,7 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 		err = upsertCell(ctx, tx, gameID, x, y, layer, &kind)
 		return err == nil, err
 	}
-	if occupied || base.Tree || !ground || (base.Flora != "" && base.Flora != "grass-1") {
+	if occupied || base.Tree || !ground || (base.Flora != "" && base.Flora != "grass-1" && base.Flora != EmptyBush) {
 		return false, nil
 	}
 	if kind == "wood-door" || kind == "wood-door-v" {

@@ -57,6 +57,8 @@ type person struct {
 type completion func()
 type work func(context.Context) completion
 type population struct {
+	nextRipening time.Duration
+	ripening     bool
 	*People
 	game                     string
 	people                   map[string]*wanderer
@@ -221,6 +223,40 @@ func (p *population) snapshot() work {
 		return nil
 	}
 }
+func (w *world) ripen(now time.Duration) {
+	p := w.population
+	if p.ripening || now < p.nextRipening || len(p.tasks) >= 80 {
+		return
+	}
+	p.ripening = true
+	p.nextRipening = now + time.Second
+	g := w.game
+	p.tasks <- func(ctx context.Context) completion {
+		// The next new harvest is three days away. Empty worlds only need
+		// an indexed check once per minute, not a transaction on every tick.
+		next := now + time.Minute
+		var due int64
+		err := p.Pool.QueryRow(ctx, `SELECT coalesce(min(ripe_at_ms),$2::bigint)
+ FROM map_cells WHERE game_id=$1 AND ripe_at_ms IS NOT NULL`, g.ID, next.Milliseconds()).Scan(&due)
+		if err == nil && due > now.Milliseconds() {
+			return func() {
+				p.ripening = false
+				p.nextRipening = min(next, time.Duration(due)*time.Millisecond)
+			}
+		}
+		var cells []mapstate.Cell
+		if err == nil {
+			cells, err = mapstate.RipenBerries(ctx, p.Pool, g, now)
+		}
+		if err != nil {
+			slog.Warn("berry regrowth", "err", err)
+		} else if len(cells) > 0 {
+			p.Publish(g.ID, cells[0], cells[1:]...)
+		}
+		return func() { p.ripening = false }
+	}
+}
+
 func (p *population) drain(now time.Duration) {
 	for len(p.finished) > 0 {
 		(<-p.finished)()
@@ -292,6 +328,7 @@ func (p *population) perform(h *wanderer, o order, now time.Duration) {
 	p.tasks <- func(ctx context.Context) completion {
 		svc := gather.NewService(p.Pool, mapstate.NewRepository(p.Pool), p.Bags, p.Games, fixedPosition{p.Presence, at})
 		var err error
+		svc.Elapsed = func(string) time.Duration { return now }
 		var result gather.Result
 		var cost, fatigue float64
 		x, y := o.target.x, o.target.y
