@@ -253,3 +253,45 @@ func BenchmarkTwoHundredWorlds(b *testing.B) {
 	}
 	b.ReportMetric(float64(total), "npcs")
 }
+
+func TestRabbitsNoticeWanderersAcrossChunksWithoutActivatingWindows(t *testing.T) {
+	w := newWorld(game.Game{})
+	// Player is far away. The wanderer is across the boundary at x=16.
+	client := realtime.NewHub().Add("p", "p")
+	players := map[string]observer{"p": {client, tile{-60, 8}.center(), "game:1"}}
+	for x := -9; x <= 1; x++ {
+		for y := -5; y <= 5; y++ {
+			w.grid[chunk{x, y}] = &terrain{}
+		}
+	}
+	r := newRabbit("r", tile{14, 8}, 1)
+	r.wait("graze", time.Second, 3)
+	h := &wanderer{id: "h", pos: tile{21, 8}.center(), state: "idle", until: time.Minute}
+	w.actors["r"] = &resident{actor: r}
+	w.actors["h"] = &resident{actor: h, origin: chunk{1, 0}}
+	tick := func(now time.Duration) {
+		if req := w.advance(now, players, nil, false, nil); req != nil || len(w.wanted) != 121 {
+			t.Fatal("NPC activated terrain")
+		}
+	}
+	tick(time.Second)
+	if r.state != "alert" || r.facing != "right" {
+		t.Fatal(r.view())
+	}
+	h.pos = tile{17, 8}.center()
+	tick(time.Second + 50*time.Millisecond)
+	if r.state != "flee" || r.pos.X >= r.home.center().X || h.state != "idle" {
+		t.Fatal(r.view(), h.view())
+	}
+	h.pos = tile{28, 8}.center()
+	tick(time.Second + 100*time.Millisecond)
+	if r.state != "cautious" {
+		t.Fatal(r.view())
+	}
+	delete(w.actors, "h")
+	w.actors["other"] = &resident{actor: newRabbit("other", tile{15, 8}, 2)}
+	tick(10 * time.Second)
+	if r.state == "alert" || r.state == "flee" {
+		t.Fatal("rabbit treated another rabbit as human")
+	}
+}

@@ -3,6 +3,7 @@ import { AssetKey } from '../assets';
 import { swimStateAt } from '../entities/swim';
 import { AvatarPose } from '../visual/avatar';
 import type { ChunkWorld } from '../world/chunkWorld';
+import type { MinimapMarker } from '../ui/Minimap';
 import type { RoofLayer } from '../roof/RoofLayer';
 import { actorDepth } from '../visual/depth';
 import { SHADOW } from '../visual/trees';
@@ -140,6 +141,19 @@ export class NpcManager {
       line.lineBetween(x, y, npc.target.x, npc.target.y);
       line.strokeCircle(npc.target.x, npc.target.y, 4);
     }
+  }
+
+  humanMarkers(): MinimapMarker[] {
+    const markers: MinimapMarker[] = [];
+    for (const view of this.views.values()) {
+      if (view.npc.kind !== 'human') continue;
+      markers.push({
+        tileX: Math.floor(view.x / this.tile),
+        tileY: Math.floor(view.y / this.tile),
+        color: 0x000000,
+      });
+    }
+    return markers;
   }
 
   toggleDebug() {

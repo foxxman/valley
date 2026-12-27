@@ -576,11 +576,16 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private remoteMarkers(): MinimapMarker[] {
-    return this.latestRemotes.map((player) => ({
-      tileX: Math.floor(player.x / this.tileSize),
-      tileY: Math.floor(player.y / this.tileSize),
-      color: player.color,
-    })).filter(m => !this.roofs?.hiddenAt(m.tileX, m.tileY));
+    // Draw players last so a coincident NPC cannot hide a player's colour.
+    const markers = this.npcs?.humanMarkers() ?? [];
+    for (const player of this.latestRemotes) {
+      markers.push({
+        tileX: Math.floor(player.x / this.tileSize),
+        tileY: Math.floor(player.y / this.tileSize),
+        color: player.color,
+      });
+    }
+    return markers.filter(m => !this.roofs?.hiddenAt(m.tileX, m.tileY));
   }
 
   private drawViewport(x: number, y: number): number {

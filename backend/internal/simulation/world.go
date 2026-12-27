@@ -23,6 +23,7 @@ type View struct {
 }
 
 type actor interface {
+	kind() string
 	update(time.Duration, time.Duration, []point, []point, grid)
 	canSwim() bool
 	sensesThreats() bool
@@ -129,9 +130,20 @@ func (w *world) advance(now time.Duration, players map[string]observer, edits []
 		}
 		w.loading, w.discard, w.replay = false, false, nil
 	}
+	// Use one pre-movement snapshot for all rabbits. Only real players
+	// determine which windows to load, even when a wanderer crosses chunks.
+	for _, a := range w.actors {
+		if a.kind() != "human" {
+			continue
+		}
+		pos := a.location()
+		if c := region(pos.tile()); w.grid.passable(pos.tile(), a.canSwim()) {
+			people[c] = append(people[c], pos)
+		}
+	}
 	w.update(now, people, sounds, wanted, players)
 	if !w.loading && now >= w.retryAt && len(w.grid) < len(wanted) {
-		for center := range people {
+		for center := range centers {
 			req := &windowRequest{window: mapstate.Window{CX: center.x, CY: center.y}}
 			around(center, radius, func(c chunk) {
 				if w.grid[c] == nil {
