@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lighting, readSky, reaches, type Sky } from '../src/game/visual/sky';
+import { lighting, readSky, type Sky } from '../src/game/visual/sky';
 import { ChunkWorld } from '../src/game/world/chunkWorld';
 import { placementCells } from '../src/game/placement/rules';
 import { heldItem } from '../src/game/visual/heldItems';
@@ -35,17 +35,6 @@ test('smooth rain, drying, fog, malformed synchronization', () => {
   assert.ok(lighting(41000,dry).wet>0);
   assert.equal(lighting(96000,dry).wet,0);
   assert.equal(lighting(40000,{...sky,kind:'fog'}).fog,1);
-});
-
-test('light stops behind obstacles and at sealed diagonal corners in all quadrants', () => {
-  for (const a of [-1,1]) for (const b of [-1,1]) {
-    const blocked=(x:number,y:number)=>x===a && y===0 || x===0 && y===b;
-    assert.equal(reaches(0,0,a,0,blocked),true);
-    assert.equal(reaches(0,0,a*4,0,blocked),false);
-    assert.equal(reaches(0,0,0,b*4,blocked),false);
-    assert.equal(reaches(0,0,a,b,blocked),false);
-    assert.equal(reaches(0,0,-a,-b,blocked),true);
-  }
 });
 
 test('torch layer respects facing, floors, roofs, rubble and persisted overrides', () => {

@@ -3,12 +3,13 @@ import type { RoofLayer } from '../roof/RoofLayer';
 import type { ChunkWorld } from '../world/chunkWorld';
 import { openWater } from '../world/bridge';
 import { blocksMovement } from '../world/features';
-import { lighting, reaches, type Sky } from './sky';
+import { addLight, Block, reach, samples, TorchLight, type Lamp, type Lookup } from './torchLight';
+import { lighting, type Sky } from './sky';
 import { heldItem } from './heldItems';
 import { pixels } from './pixels';
 
 type Carrier = {sprite: {x:number; y:number}; pose: {mainHand:string}};
-type Lamp = {x:number; y:number; placed?:boolean; mount?:boolean};
+
 type Context = CanvasRenderingContext2D;
 type Light = ReturnType<typeof lighting>;
 const key = 'weather-overlay';
@@ -16,6 +17,9 @@ const tile = 16; // Native art resolution.
 const torch = heldItem('torch')!;
 
 export class Atmosphere {
+  private readonly field = new TorchLight();
+  private readonly buffer = document.createElement('canvas').getContext('2d')!;
+  private lightMap?: ImageData;
   private readonly texture: Phaser.Textures.CanvasTexture;
   private readonly image: Phaser.GameObjects.Image;
   private readonly clock: Phaser.GameObjects.Text;
@@ -100,12 +104,19 @@ export class Atmosphere {
     const world=this.world;
     const inside = (x:number,y:number) => world.roofAt(x,y) && !roof?.hiddenAt(x,y);
     // Rays from nearby torches revisit the same cells hundreds of times.
-    const mask = new Uint8Array((cols+24)*(rows+24));
+    const padding = 2*Math.ceil(reach);
+    const stride = cols+2*padding;
+    const mask = new Uint8Array(stride*(rows+2*padding));
     const blocked = (x:number,y:number) => {
-      const i = (y-top+12)*(cols+24)+x-left+12;
-      if (!mask[i]) mask[i] = blocksMovement(world.featureAt(x,y)) ||
-        world.hasTreeAt(x,y) || world.getTileAt(x,y)==='stone' || roof?.hiddenAt(x,y) ? 2 : 1;
-      return mask[i] === 2;
+      const i = (y-top+padding)*stride+x-left+padding;
+      if (!mask[i]) {
+        const feature = world.featureAt(x,y);
+        if (roof?.hiddenAt(x,y)) mask[i] = Block.wall;
+        else if (world.hasTreeAt(x,y) || feature==='wood-post') mask[i] = Block.trunk;
+        else if (world.getTileAt(x,y)==='stone' || feature==='chest' || feature==='workbench') mask[i] = Block.rock;
+        else mask[i] = blocksMovement(feature) ? Block.wall : Block.air;
+      }
+      return mask[i];
     };
     c.save();
     c.translate(-left*tile,-top*tile);
@@ -135,12 +146,12 @@ export class Atmosphere {
       const x=sprite.x/this.size, y=sprite.y/this.size;
       const tx=Math.floor(x), ty=Math.floor(y);
       if (x<left-6 || x>left+cols+6 || y<top-6 || y>top+rows+6 ||
-          roof?.hiddenAt(tx,ty) || openWater(world,tx,ty)) return;
+          roof?.hiddenAt(tx,ty)) return;
       lamps.push({x,y});
     };
     carry(player);
     for (const avatar of remotes) carry(avatar);
-    for (const lamp of lamps) illuminate(c,lamp,tick,blocked);
+    if (lamps.length) this.illuminate(c,lamps,tick,blocked,left,top,cols,rows);
     for (const lamp of lamps) if (lamp.placed) {
       const x=lamp.x*tile-4, y=lamp.y*tile-8;
       pixels(c,torch.palette,torch.rows,x,y);
@@ -164,33 +175,38 @@ export class Atmosphere {
     wash('#d9eaff',light.flash*.5);
     this.texture.refresh();
   }
-}
 
-function illuminate(c:Context,lamp:Lamp,tick:number,blocked:(x:number,y:number)=>boolean) {
-  const tx=Math.floor(lamp.x),ty=Math.floor(lamp.y);
-  const x=lamp.x*tile,y=lamp.y*tile;
-  const radius=tile*6+Math.sin(tick/112+x)*2+Math.cos(tick/76+y);
-  c.save();
-  c.beginPath();
-  for (let j=lamp.mount?0:-6;j<=6;j++) for (let i=-6;i<=6;i++) {
-    if (i*i+j*j<=49 && reaches(tx,ty,i,j,blocked)) c.rect((tx+i)*tile,(ty+j)*tile,tile,tile);
+  private illuminate(c:Context, lamps:Lamp[], tick:number, blocked:Lookup,
+    left:number, top:number, cols:number, rows:number) {
+    const buffer=this.buffer;
+    if (!this.lightMap || this.lightMap.width!==cols*samples || this.lightMap.height!==rows*samples) {
+      buffer.canvas.width=cols*samples;
+      buffer.canvas.height=rows*samples;
+      this.lightMap=buffer.createImageData(cols*samples,rows*samples);
+      const data=this.lightMap.data;
+      for (let i=0;i<data.length;i+=4) {
+        data[i]=255;
+        data[i+1]=172;
+        data[i+2]=64;
+      }
+    }
+    const {data,width}=this.lightMap;
+    for (let i=3;i<data.length;i+=4) data[i]=0;
+    for (const lamp of lamps) {
+      this.field.trace(lamp,blocked);
+      const radius=6+.12*Math.sin(tick/112+lamp.x)+.06*Math.cos(tick/76+lamp.y);
+      addLight(data,width,left,top,lamp,this.field,radius);
+    }
+    buffer.putImageData(this.lightMap,0,0);
+    c.save();
+    c.imageSmoothingEnabled=true;
+    c.globalCompositeOperation='destination-out';
+    c.drawImage(buffer.canvas,left*tile,top*tile,cols*tile,rows*tile);
+    c.globalCompositeOperation='source-over';
+    c.globalAlpha=.26;
+    c.drawImage(buffer.canvas,left*tile,top*tile,cols*tile,rows*tile);
+    c.restore();
   }
-  c.clip();
-  const glow=c.createRadialGradient(x,y,0,x,y,radius);
-  glow.addColorStop(0,'#fff');
-  glow.addColorStop(.45,'rgba(255,255,255,.68)');
-  glow.addColorStop(1,'transparent');
-  c.globalCompositeOperation='destination-out';
-  c.fillStyle=glow;
-  c.fillRect(x-radius,y-radius,radius*2,radius*2);
-  c.globalCompositeOperation='source-over';
-  const warm=c.createRadialGradient(x,y,0,x,y,radius);
-  warm.addColorStop(0,'rgba(255,205,86,.39)');
-  warm.addColorStop(.6,'rgba(255,141,36,.13)');
-  warm.addColorStop(1,'rgba(255,141,36,0)');
-  c.fillStyle=warm;
-  c.fillRect(x-radius,y-radius,radius*2,radius*2);
-  c.restore();
 }
 
 function rain(c:Context,left:number,top:number,cols:number,rows:number,tick:number,strength:number,

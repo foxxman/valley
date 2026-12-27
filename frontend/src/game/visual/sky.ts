@@ -44,18 +44,3 @@ export function lighting(tick: number, sky: Sky) {
     darkness: (1-sun) * (.91 - .11 * moon), moon,
   };
 }
-
-// Tile-centre supercover. Illuminate the obstacle itself but stop behind it.
-// At exact corners two touching blockers seal the gap.
-export function reaches(x: number, y: number, dx: number, dy: number,
-  blocked: (x:number,y:number)=>boolean) {
-  const a = Math.abs(dx), b = Math.abs(dy), sx = Math.sign(dx), sy = Math.sign(dy);
-  for (let i=0,j=0; i<a || j<b;) {
-    const u=(2*i+1)*b, v=(2*j+1)*a;
-    if (u===v && blocked(x+sx,y) && blocked(x,y+sy)) return false;
-    if (u<=v) { x+=sx; i++; }
-    if (v<=u) { y+=sy; j++; }
-    if ((i<a || j<b) && blocked(x,y)) return false;
-  }
-  return true;
-}
