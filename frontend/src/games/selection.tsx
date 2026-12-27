@@ -3,7 +3,7 @@ import type { Game } from './types';
 
 type SelectionValue = {
   game: Game | null;
-  select: (game: Game) => void;
+  select: (game: Game | null) => void;
 };
 
 const SelectionContext = createContext<SelectionValue | null>(null);
@@ -21,7 +21,7 @@ export function GameSelectionProvider({
     setGame(null);
   }, [playerId]);
 
-  const select = useCallback((next: Game) => {
+  const select = useCallback((next: Game | null) => {
     setGame(next);
   }, []);
 

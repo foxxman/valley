@@ -1,3 +1,4 @@
+import { Backdrop } from './Backdrop';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthPage } from '../auth/AuthPage';
 import { useSession } from '../auth/session';
@@ -11,7 +12,8 @@ export function App() {
   if (status === 'loading') {
     return (
       <main className="screen">
-        <p>Проверяем сессию…</p>
+        <Backdrop />
+        <p className="panel">Проверяем сессию…</p>
       </main>
     );
   }
@@ -19,6 +21,7 @@ export function App() {
   if (status === 'error') {
     return (
       <main className="screen">
+        <Backdrop />
         <section className="panel">
           <p className="form-error" role="alert">
             {error || 'Нет связи с сервером'}

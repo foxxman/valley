@@ -4,3 +4,25 @@ export function visibleRecipes(recipes: Recipe[], atWorkbench: boolean) {
   return recipes.filter(recipe => !recipe.requiredStation ||
     (atWorkbench && recipe.requiredStation === 'workbench'));
 }
+
+export function categoryOf(recipe: Recipe) {
+  switch (recipe.result.slug) {
+    case 'workbench':
+    case 'chest':
+      return 'Обустройство';
+    case 'wood-axe':
+    case 'wood-pickaxe':
+    case 'stone-axe':
+    case 'stone-pickaxe':
+      return 'Инструменты';
+    case 'wood-wall':
+    case 'wood-floor':
+    case 'wood-door':
+    case 'wood-post':
+    case 'wood-bridge':
+    case 'roof-tile':
+      return 'Строительство';
+    default:
+      return 'Прочее';
+  }
+}

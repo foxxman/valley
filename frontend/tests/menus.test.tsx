@@ -1,3 +1,9 @@
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { SessionProvider } from '../src/auth/session';
+import { GameSelectionProvider } from '../src/games/selection';
+import { LobbyPage } from '../src/lobby/LobbyPage';
+import { MyGamesDialog } from '../src/lobby/dialogs';
+import { WorldLoading } from '../src/app/Backdrop';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -591,4 +597,114 @@ test('remote hand survives movement and older changes, strike captures hand and 
     strike:{playerId:id, mainHand:'stone-axe', dx:0, dy:-1}});
   assert.deepEqual(strikes, [['fox','stone-axe',{x:0,y:-1}]]);
   channel.close();
+});
+
+test('craft filters station recipes, totals stacks and updates shortages', async (t) => {
+  const { render, click } = mount(t);
+  const recipes = ['chest', 'wood-axe', 'wood-floor'].map((slug) => ({
+    slug,
+    result: { ...slot(slug).item, quantity: 2 },
+    requiredStation: slug === 'wood-floor' ? 'workbench' : undefined,
+    ingredients: [
+      { ...slot('wood').item, quantity: 4 },
+      { ...slot('stone').item, quantity: 1 },
+    ],
+  }));
+  const props = {
+    gameId: 'g',
+    recipes: { status: 'ready' as const, recipes },
+    onInventory: noop,
+    onRefreshInventory: noop,
+    onClose: noop,
+  };
+  await render(<CraftModal {...props} inventory={inventory} />);
+  assert.equal(document.querySelectorAll('.categories button').length, 3);
+  await render(<CraftModal {...props} station={{ x: 0, y: 1 }} inventory={inventory} />);
+  await click('.categories button:last-child');
+  assert.equal(document.querySelectorAll('[role=option]').length, 1);
+  assert.match(document.querySelector('.craft-name')!.textContent!, /wood-floor × 2/);
+  assert.equal(document.querySelector('[data-short=true]')?.textContent, '0 / 1');
+  assert.ok(document.querySelector('.craft-create:disabled'));
+  const slots = [slot('wood', 0, 2), slot('wood', 1, 3), slot('stone', 2)];
+  await render(
+    <CraftModal
+      {...props}
+      station={{ x: 0, y: 1 }}
+      inventory={{ status: 'ready', inventory: { ...bag, slots } }}
+    />,
+  );
+  assert.equal(document.querySelector('.craft-qty')?.textContent, '5 / 4');
+  assert.ok(document.querySelector('.craft-create:enabled'));
+});
+
+test('world deletion checks owner, allows cancellation, retry and clears selection', async (t) => {
+  const { render, click, install } = mount(t);
+  const calls: string[] = [];
+  const deleted: string[] = [];
+  install('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'GET')
+      return Response.json({
+        games: [
+          { id: 'own', name: 'First', owner: { id: 'a' } },
+          { id: 'guest', name: 'Second', owner: { id: 'b' } },
+        ],
+      });
+    calls.push(init.method + ' ' + url);
+    if (calls.length === 1) throw new Error('offline');
+    return new Response(null, { status: 204 });
+  });
+  await render(
+    <MyGamesDialog ownerId="a" onDeleted={(id) => deleted.push(id)} onEnter={noop} onClose={noop} />,
+  );
+  assert.equal(document.querySelectorAll('.danger').length, 1);
+  await click('.danger');
+  await click('.actions button');
+  assert.deepEqual(calls, []);
+  await click('.danger');
+  await click('.danger');
+  assert.ok(document.querySelector('[role=alert]'));
+  assert.deepEqual(deleted, []);
+  await click('.danger');
+  assert.deepEqual(calls, ['DELETE /api/games/own', 'DELETE /api/games/own']);
+  assert.deepEqual(deleted, ['own']);
+  assert.equal(document.querySelector('.danger'), null);
+});
+
+test('world loading shows current stage and respects reduced motion', async (t) => {
+  const { render } = mount(t);
+  window.matchMedia = () =>
+    ({ matches: true, addEventListener: noop, removeEventListener: noop }) as MediaQueryList;
+  await render(<WorldLoading progress={30} />);
+  assert.equal(document.querySelector('video'), null);
+  assert.equal(document.querySelector('progress')?.value, 30);
+  await render(<WorldLoading progress={75} />);
+  assert.match(document.querySelector('[role=status]')!.textContent!, /Рисуем/);
+});
+
+test('creating a world enters its play route immediately', async (t) => {
+  const { render, click, install } = mount(t);
+  // React DOM loads before JSDOM and uses its legacy input listener on autofocus.
+  Object.assign(window.HTMLInputElement.prototype, { attachEvent: noop, detachEvent: noop });
+  const owner = { id: 'player', login: 'fox' };
+  install('fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/auth/me') return Response.json(owner);
+    assert.equal(url, '/api/games');
+    assert.equal(init.method, 'POST');
+    return Response.json({ id: 'created', name: 'Forest', owner });
+  });
+  await render(
+    <MemoryRouter initialEntries={['/lobby']}>
+      <SessionProvider>
+        <GameSelectionProvider playerId={owner.id}>
+          <Routes>
+            <Route path="/lobby" element={<LobbyPage />} />
+            <Route path="/play/created" element={<div id="playing" />} />
+          </Routes>
+        </GameSelectionProvider>
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+  await click('.menu button');
+  await click('.dialog-form button[type=submit]');
+  assert.ok(document.querySelector('#playing'));
 });

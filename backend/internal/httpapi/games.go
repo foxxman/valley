@@ -19,6 +19,7 @@ type GameService interface {
 	Find(ctx context.Context, id string) (game.Game, error)
 	ListOwned(ctx context.Context, ownerID string) ([]game.Game, error)
 	Rename(ctx context.Context, actorID, gameID, name string) (game.Game, error)
+	Delete(ctx context.Context, actorID, gameID string) error
 }
 
 type PlayerSession interface {
@@ -55,6 +56,7 @@ func RegisterGames(mux *http.ServeMux, games GameService, sessions PlayerSession
 	mux.HandleFunc("GET /api/games", h.list)
 	mux.HandleFunc("GET /api/games/{id}", h.find)
 	mux.HandleFunc("PATCH /api/games/{id}", h.rename)
+	mux.HandleFunc("DELETE /api/games/{id}", h.remove)
 }
 
 type gameHandler struct {
@@ -263,4 +265,26 @@ func toGameBody(item game.Game) gameBody {
 		CreatedAt:        item.CreatedAt,
 		UpdatedAt:        item.UpdatedAt,
 	}
+}
+
+// @Summary Удалить свою игру и прогресс всех её участников
+// @Tags games
+// @Security AccessCookie
+// @Param id path string true "ID игры"
+// @Success 204
+// @Failure 401 {object} errorBody "unauthorized"
+// @Failure 403 {object} errorBody "forbidden"
+// @Failure 404 {object} errorBody "game_not_found"
+// @Failure 500 {object} errorBody
+// @Router /api/games/{id} [delete]
+func (h *gameHandler) remove(w http.ResponseWriter, r *http.Request) {
+	current, ok := h.currentPlayer(w, r)
+	if !ok {
+		return
+	}
+	if err := h.games.Delete(r.Context(), current.ID, r.PathValue("id")); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

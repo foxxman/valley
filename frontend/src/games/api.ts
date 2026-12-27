@@ -45,13 +45,18 @@ export function renameGame(id: string, name: string): Promise<GameResult<Game>> 
   return send<Game>(`${path.collection}/${encodeURIComponent(id)}`, 'PATCH', { name });
 }
 
-async function send<T>(url: string, method: 'GET' | 'POST' | 'PATCH', body?: unknown): Promise<GameResult<T>> {
+export function deleteGame(id: string) {
+  return send<void>(`${path.collection}/${encodeURIComponent(id)}`, 'DELETE');
+}
+
+async function send<T>(url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<GameResult<T>> {
   const response = await fetch(url, {
     method,
     credentials: 'include',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => null);
+  if (!response) return { ok: false, status: 0, code: 'unknown', message: 'Нет связи с сервером' };
 
   const payload = (await response.json().catch(() => null)) as T | ErrorPayload | null;
   if (!response.ok) {

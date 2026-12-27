@@ -1,3 +1,4 @@
+import { Backdrop } from '../app/Backdrop';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '../auth/session';
@@ -9,9 +10,9 @@ import { CreateGameDialog, FindGameDialog, MyGamesDialog } from './dialogs';
 type Dialog = 'create' | 'find' | 'mine';
 
 const menuAction = {
-  create: 'Создать игру',
-  find: 'Найти игру',
-  mine: 'Мои игры',
+  create: 'Создать мир',
+  find: 'Найти мир',
+  mine: 'Мои миры',
 } as const;
 
 export function LobbyPage() {
@@ -27,8 +28,10 @@ export function LobbyPage() {
 
   return (
     <main className="screen">
-      <section className="panel">
-        <h1>Привет, {player?.login}</h1>
+      <Backdrop />
+      <section className="panel" hidden={dialog !== null}>
+        <h1 className="brand">Долина</h1>
+        <strong className="greeting">Привет, {player?.login}!</strong>
         {error ? (
           <p className="form-error" role="alert">
             {error}
@@ -50,19 +53,18 @@ export function LobbyPage() {
         </div>
       </section>
       {dialog === 'create' ? (
-        <CreateGameDialog
+        <CreateGameDialog onClose={() => setDialog(null)} onCreated={enterGame} />
+      ) : null}
+      {dialog === 'find' ? <FindGameDialog onClose={() => setDialog(null)} onJoin={enterGame} /> : null}
+      {dialog === 'mine' ? (
+        <MyGamesDialog
           onClose={() => setDialog(null)}
-          onCreated={(created) => {
-            select(created);
-            setDialog(null);
+          onEnter={enterGame}
+          ownerId={player?.id ?? ''}
+          onDeleted={(id) => {
+            if (game?.id === id) select(null);
           }}
         />
-      ) : null}
-      {dialog === 'find' ? (
-        <FindGameDialog onClose={() => setDialog(null)} onJoin={enterGame} />
-      ) : null}
-      {dialog === 'mine' ? (
-        <MyGamesDialog onClose={() => setDialog(null)} onEnter={enterGame} />
       ) : null}
       {game && dialog === null ? (
         <div className="corner-stack">

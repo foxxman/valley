@@ -94,6 +94,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   preload(): void {
+    const session = this.game.registry.get(playSessionKey) as PlaySession;
+    this.load.on('progress', (value: number) => session.onProgress?.(65 + Math.floor(value * 30)));
     for (const key of [...buildingTextures, ...bridgeFrames, ...roofFrames]) this.load.image(key, buildingUrl(key));
     for (const [key, url] of Object.entries(ASSET_URLS)) {
       this.load.image(key, url);
@@ -239,8 +241,8 @@ export class WorldScene extends Phaser.Scene {
 
     this.add
       .text(12, 12, 'WASD / стрелки — движение\nE — собрать, добыть, использовать\nI — инвентарь\nF — крафт', {
-        fontFamily: 'monospace',
-        fontSize: '14px',
+        fontFamily: '"Pixelify Sans", monospace',
+        fontSize: '16px',
         color: '#ffffff',
         backgroundColor: '#00000088',
         padding: { x: 8, y: 6 },
@@ -248,11 +250,12 @@ export class WorldScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100);
 
-    this.dismantleHint = this.add.text(12, 94, '', {
-      fontFamily: 'monospace', fontSize: '14px', color: '#ffe08a',
+    this.dismantleHint = this.add.text(12, 108, '', {
+      fontFamily: '"Pixelify Sans", monospace', fontSize: '16px', color: '#ffe08a',
       backgroundColor: '#00000088', padding: {x: 8, y: 5},
     }).setScrollFactor(0).setDepth(100);
     this.minimap = new Minimap({ scene: this });
+    this.events.once(Phaser.Scenes.Events.RENDER, () => session.onProgress?.(100));
   }
 
   update(time: number, delta: number): void {

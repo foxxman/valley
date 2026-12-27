@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { createGame, findGame, listMyGames } from '../games/api';
+import { createGame, deleteGame, findGame, listMyGames } from '../games/api';
 import { parseWorldSeed, worldSeedHint } from '../games/seed';
 import type { Game } from '../games/types';
 import { maxGameNameLength } from '../games/types';
@@ -34,7 +34,7 @@ export function CreateGameDialog({ onClose, onCreated }: Closeable & { onCreated
   }
 
   return (
-    <Modal title="Создать игру" onClose={onClose}>
+    <Modal title="Создать мир" onClose={pending ? () => {} : onClose}>
       <form className="dialog-form" onSubmit={onSubmit}>
         <label>
           Название
@@ -56,7 +56,7 @@ export function CreateGameDialog({ onClose, onCreated }: Closeable & { onCreated
           <span className="field-hint">{worldSeedHint}</span>
         </label>
         {error ? <Alert text={error} /> : null}
-        <DialogActions pending={pending} submitLabel="Создать" onClose={onClose} />
+        <DialogActions pending={pending} submitLabel="Создать и войти" onClose={onClose} />
       </form>
     </Modal>
   );
@@ -83,7 +83,7 @@ export function FindGameDialog({ onClose, onJoin }: Closeable & { onJoin: (game:
   }
 
   return (
-    <Modal title="Найти игру" onClose={onClose}>
+    <Modal title="Найти мир" onClose={onClose}>
       <form className="dialog-form" onSubmit={onSubmit}>
         <label>
           ID
@@ -92,7 +92,7 @@ export function FindGameDialog({ onClose, onJoin }: Closeable & { onJoin: (game:
         {error ? <Alert text={error} /> : null}
         {found ? (
           <div role="status">
-            <p>Игра найдена!</p>
+            <p>Мир найден!</p>
             <p>{found.name}</p>
             <p className="game-id">{found.id}</p>
             <button type="button" onClick={() => onJoin(found)}>
@@ -106,7 +106,18 @@ export function FindGameDialog({ onClose, onJoin }: Closeable & { onJoin: (game:
   );
 }
 
-export function MyGamesDialog({ onClose, onEnter }: Closeable & { onEnter: (game: Game) => void }) {
+export function MyGamesDialog({
+  onClose,
+  onEnter,
+  ownerId,
+  onDeleted,
+}: Closeable & {
+  onEnter: (game: Game) => void;
+  ownerId: string;
+  onDeleted: (id: string) => void;
+}) {
+  const [target, setTarget] = useState<Game | null>(null);
+  const [pending, setPending] = useState(false);
   const [games, setGames] = useState<Game[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -129,11 +140,50 @@ export function MyGamesDialog({ onClose, onEnter }: Closeable & { onEnter: (game
     };
   }, []);
 
+  async function remove(game: Game) {
+    if (pending || game.owner.id !== ownerId) return;
+    setPending(true);
+    setError('');
+    const result = await deleteGame(game.id);
+    setPending(false);
+    if (!result.ok && result.code !== 'game_not_found') {
+      setError(result.message);
+      return;
+    }
+    setGames((current) => current.filter((item) => item.id !== game.id));
+    onDeleted(game.id);
+    setTarget(null);
+  }
+
+  if (target) {
+    function cancel() {
+      if (pending) return;
+      setTarget(null);
+      setError('');
+    }
+    return (
+      <Modal title="Удалить мир?" onClose={cancel}>
+        <strong>{target.name}</strong>
+        <span className="game-id">{target.id}</span>
+        <p>Постройки и прогресс всех игроков в этом мире исчезнут навсегда.</p>
+        {error && <Alert text={error} />}
+        <div className="actions">
+          <button autoFocus disabled={pending} onClick={cancel}>
+            Отмена
+          </button>
+          <button className="danger" disabled={pending} onClick={() => void remove(target)}>
+            {pending ? 'Удаляем…' : 'Удалить навсегда'}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal title="Мои игры" onClose={onClose}>
+    <Modal title="Мои миры" onClose={onClose}>
       {loading ? <p>Загрузка…</p> : null}
       {error ? <Alert text={error} /> : null}
-      {!loading && !error && games.length === 0 ? <p>Вы ещё не создали игр.</p> : null}
+      {!loading && !error && games.length === 0 ? <p>У вас пока нет миров.</p> : null}
       <ul className="game-list">
         {games.map((game) => (
           <li key={game.id}>
@@ -144,6 +194,15 @@ export function MyGamesDialog({ onClose, onEnter }: Closeable & { onEnter: (game
             <button type="button" onClick={() => onEnter(game)}>
               Войти
             </button>
+            {game.owner.id === ownerId && (
+              <button
+                className="danger"
+                aria-label={`Удалить мир ${game.name}`}
+                onClick={() => setTarget(game)}
+              >
+                Удалить
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -157,6 +216,14 @@ export function MyGamesDialog({ onClose, onEnter }: Closeable & { onEnter: (game
 }
 
 function Modal({ title, onClose, children }: Closeable & { title: string; children: ReactNode }) {
+  useEffect(() => {
+    function close(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [onClose]);
+
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <section
@@ -187,7 +254,7 @@ function DialogActions({
       <button type="submit" disabled={pending}>
         {submitLabel}
       </button>
-      <button type="button" className="secondary" onClick={onClose}>
+      <button type="button" className="secondary" disabled={pending} onClick={onClose}>
         Закрыть
       </button>
     </div>

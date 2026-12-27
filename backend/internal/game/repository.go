@@ -143,3 +143,14 @@ func mapGameError(err error) error {
 	}
 	return err
 }
+
+func (r *Repository) DeleteOwned(ctx context.Context, id, ownerID string) error {
+	result, err := r.pool.Exec(ctx, "DELETE FROM games WHERE id=$1 AND owner_id=$2", id, ownerID)
+	if err != nil {
+		return fmt.Errorf("delete game: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
