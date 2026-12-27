@@ -138,7 +138,7 @@ export class AvatarPose {
     const phase = this.attack && !swim.inWater ? strikePhase(sprite.scene.time.now - this.attack.start) : 0;
     if (!phase) this.attack = undefined;
     const look = this.attack?.facing ?? this.facing;
-    const hand = swim.inWater ? '' : this.attack?.hand ?? this.mainHand;
+    const hand = swim.inWater && this.mainHand !== 'torch' ? '' : this.attack?.hand ?? this.mainHand;
     const key = registerPose(sprite.scene, direction(look), phase ? 0 : walkFrame(this.distance, size), hand, phase);
     if (sprite.texture.key !== key) sprite.setTexture(key);
     sprite.setFlipX(look.x < 0);

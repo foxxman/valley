@@ -55,7 +55,9 @@ export function applySwimCrop(
 ): void {
   sprite.setDisplaySize(baseSize, baseSize);
   if (clipBottom) {
-    sprite.setCrop(0, 0, sprite.frame.width, Math.round(sprite.frame.height * SWIM_VISIBLE_RATIO));
+    // Equipped poses include transparent padding around the same 16px body.
+    const top = (sprite.frame.height - 16) / 2;
+    sprite.setCrop(0, 0, sprite.frame.width, top + Math.round(16 * SWIM_VISIBLE_RATIO));
   } else {
     sprite.setCrop();
   }
