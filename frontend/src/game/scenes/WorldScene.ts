@@ -15,7 +15,8 @@ import { visibleChunks } from '../visual/viewport';
 import Phaser from 'phaser';
 import { ASSET_URLS, AssetKey, buildingTextures, buildingUrl } from '../assets';
 import { playSessionKey, type PlaySession } from '../config';
-import { isPlayPaused } from '../ui/pause';
+import { worldKeys } from '../ui/worldKeys';
+import { isPlayPaused, settingsOpen } from '../ui/pause';
 import { JournalWindow } from '../map/window';
 import { gatherFlower, lootRubble, removeRoof, strikeTree, loadMap, toggleDoor } from '../map/api';
 import type { MapCell } from '../map/types';
@@ -59,6 +60,7 @@ const barFill: Array<{ min: number; color: number }> = [
 export class WorldScene extends Phaser.Scene {
   private atmosphere?: Atmosphere;
   private npcs?: NpcManager;
+  private shortcuts?: ReturnType<typeof worldKeys>;
   private npcDebugKey?: Phaser.Input.Keyboard.Key;
   private journal?: JournalWindow;
   private player: Player | null = null;
@@ -76,14 +78,9 @@ export class WorldScene extends Phaser.Scene {
   private lastSentY = Number.NaN;
   private lastSentAt = Number.NEGATIVE_INFINITY;
   private positionDue = false;
-  private inventoryKey: Phaser.Input.Keyboard.Key | null = null;
-  private craftKey: Phaser.Input.Keyboard.Key | null = null;
-  private closeMenuKey: Phaser.Input.Keyboard.Key | null = null;
   private roofKey?: Phaser.Input.Keyboard.Key;
   private readonly removal = new RoofRemoval();
-  private dismantleKey: Phaser.Input.Keyboard.Key | null = null;
   private dismantleHint: Phaser.GameObjects.Text | null = null;
-  private gatherKey: Phaser.Input.Keyboard.Key | null = null;
   private highlight: Phaser.GameObjects.Graphics | null = null;
   private durabilityBars: Phaser.GameObjects.Graphics | null = null;
   private roofs: RoofLayer | null = null;
@@ -208,7 +205,13 @@ export class WorldScene extends Phaser.Scene {
       onMapInvalid: () => this.journal?.reconnect(),
       onMap: (cell, cells) => this.applyMapCells(cell, cells),
     });
+    const shortcuts = this.shortcuts = worldKeys(this.game.registry, session);
+    const onKey = (event: KeyboardEvent) => {
+      if (!isTextEntry(document.activeElement)) shortcuts.keydown(event);
+    };
+    window.addEventListener('keydown', onKey);
     const cleanup = () => {
+      window.removeEventListener('keydown', onKey);
       this.events.off(Phaser.Scenes.Events.RENDER, followPlacement);
       if (!this.alive) return;
       this.roofs?.destroy();
@@ -238,13 +241,10 @@ export class WorldScene extends Phaser.Scene {
     if (!keyboard) {
       throw new Error('Keyboard input is required for the inventory');
     }
+    // createCursorKeys captures Space on both keydown and keyup, preventing native button clicks.
+    keyboard.removeCapture(Phaser.Input.Keyboard.KeyCodes.SPACE);
     this.npcDebugKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F3);
-    this.inventoryKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.I);
-    this.craftKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F);
-    this.closeMenuKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
     this.roofKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
-    this.dismantleKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.X);
-    this.gatherKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this.highlight = this.add.graphics().setDepth(19);
     this.durabilityBars = this.add.graphics().setDepth(12);
     this.paintDurability();
@@ -269,7 +269,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
-    this.readMenuKeys();
+    if (this.npcDebugKey && Phaser.Input.Keyboard.JustDown(this.npcDebugKey) &&
+        !this.game.registry.get(settingsOpen) && !this.game.registry.get(storageOpen) &&
+        !this.game.registry.get(placementKey) && !isTextEntry(document.activeElement)) this.npcs?.toggleDebug();
     if (this.player) this.player.pose.mainHand = this.game.registry.get('mainHand') ?? '';
     this.player?.update(delta);
     this.publishPosition(time);
@@ -325,13 +327,12 @@ export class WorldScene extends Phaser.Scene {
     const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
     this.dismantleHint?.setText(count ? hint + '\n' + roofHint + ' (+' + count + ' шт.)' : hint);
     this.paintHighlight(loot ? use : dismantle ?? use);
-    const interact = this.gatherKey && Phaser.Input.Keyboard.JustDown(this.gatherKey);
-    const hit = this.dismantleKey && Phaser.Input.Keyboard.JustDown(this.dismantleKey);
+    const action = this.shortcuts?.takeAction();
     if (progress === 1 && tile && roofPlan) {
       this.performAction({...tile, action: ActionKind.RemoveRoof, kind: 'roof-tile', roofPlan}, true);
     } else if (progress > 0) return;
-    else if (interact && use) this.performAction(use, false);
-    else if (hit && dismantle) this.performAction(dismantle, true);
+    else if (action === 'use' && use) this.performAction(use, false);
+    else if (action === 'dismantle' && dismantle) this.performAction(dismantle, true);
   }
 
   private currentTarget(): ActionTarget | null {
@@ -515,30 +516,6 @@ export class WorldScene extends Phaser.Scene {
     visuals.forEach((visual) => visual.destroy());
     this.chunkVisuals.delete(key);
     this.drawChunkIfNeeded(cx, cy);
-  }
-
-  private readMenuKeys(): void {
-    const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
-    if (!session || isTextEntry(document.activeElement)) {
-      return;
-    }
-    if (this.game.registry.get(placementKey) || this.game.registry.get(storageOpen)) {
-      for (const key of [this.inventoryKey, this.craftKey, this.closeMenuKey]) {
-        if (key) Phaser.Input.Keyboard.JustDown(key);
-      }
-      return;
-    }
-    if (this.npcDebugKey && Phaser.Input.Keyboard.JustDown(this.npcDebugKey)) this.npcs?.toggleDebug();
-    if (this.inventoryKey && Phaser.Input.Keyboard.JustDown(this.inventoryKey)) {
-      session.onToggleInventory();
-    }
-    if (this.craftKey && Phaser.Input.Keyboard.JustDown(this.craftKey)) {
-      session.onToggleCraft();
-    }
-    if (this.closeMenuKey && Phaser.Input.Keyboard.JustDown(this.closeMenuKey) && isPlayPaused(this.game.registry)) {
-      session.onCloseInventory();
-      session.onCloseCraft();
-    }
   }
 
   private publishPosition(now: number): void {

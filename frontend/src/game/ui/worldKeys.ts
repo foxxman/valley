@@ -1,0 +1,30 @@
+import { placementKey } from '../placement/rules';
+import { storageOpen } from '../storage/rules';
+import { isPlayPaused, settingsOpen } from './pause';
+
+// Phaser's JustDown clears on keyup. A short press may start and end
+// between frames. Open menus immediately and resolve world targets on update.
+export function worldKeys(
+  registry: { get(key: string): unknown },
+  menus: { onToggleInventory(): void; onToggleCraft(): void },
+) {
+  let pending: 'use' | 'dismantle' | undefined;
+  function keydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat || event.isComposing ||
+        event.ctrlKey || event.metaKey || event.altKey) return;
+    if (registry.get(settingsOpen) || registry.get(storageOpen) || registry.get(placementKey)) return;
+    if (event.code === 'KeyI' || event.code === 'KeyF') {
+      pending = undefined;
+      if (event.code === 'KeyI') menus.onToggleInventory();
+      else menus.onToggleCraft();
+    } else if (!isPlayPaused(registry) && (event.code === 'KeyE' || event.code === 'KeyX')) {
+      pending = event.code === 'KeyE' ? 'use' : 'dismantle';
+    }
+  }
+  function takeAction() {
+    const action = pending;
+    pending = undefined;
+    return isPlayPaused(registry) ? undefined : action;
+  }
+  return { keydown, takeAction };
+}

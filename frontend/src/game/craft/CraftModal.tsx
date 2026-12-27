@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { itemIconUrl } from '../inventory/icons';
 import type { InventoryView } from '../inventory/InventoryModal';
 import type { Inventory } from '../inventory/types';
 import { Tooltip } from '../ui/Tooltip';
 import type { Position } from '../map/position';
 import { categoryOf, visibleRecipes } from './availability';
+import { isEnter, modified, useDialogFocus } from '../ui/dialogFocus';
 import { craftKey } from './keyboard';
 import { craftRecipe } from './api';
 import { craftBlock } from './fit';
@@ -33,6 +34,7 @@ export function CraftModal({
   onInventory,
   onRefreshInventory,
 }: CraftModalProps) {
+  const dialog = useDialogFocus<HTMLElement>();
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [serverError, setServerError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +59,10 @@ export function CraftModal({
     (block ? craftBlockMessage[block] : '') ||
     (inventory.status === 'error' ? inventory.message : '');
 
+  useLayoutEffect(() => {
+    listRef.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus();
+  }, [category, recipes.status]);
+
   function selectRecipe(recipe: Recipe) {
     setSelectedSlug(recipe.slug);
     setServerError('');
@@ -64,9 +70,15 @@ export function CraftModal({
 
   useEffect(() => {
     function handle(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (modified(event)) return;
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onClose();
+        return;
+      }
       if (
-        (event.code === 'Enter' || event.code === 'NumpadEnter') &&
+        isEnter(event.code) &&
         event.target instanceof window.HTMLElement &&
         event.target.closest('.categories, .craft-close')
       )
@@ -111,6 +123,7 @@ export function CraftModal({
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <section
+        ref={dialog}
         className="panel craft-panel"
         role="dialog"
         aria-modal="true"
@@ -128,10 +141,7 @@ export function CraftModal({
                   setFilter(name);
                   setSelectedSlug(null);
                   setServerError('');
-                  if (listRef.current) {
-                    listRef.current.scrollTop = 0;
-                    listRef.current.focus({ preventScroll: true });
-                  }
+                  if (listRef.current) listRef.current.scrollTop = 0;
                 }}
               >
                 {name}
@@ -149,12 +159,14 @@ export function CraftModal({
           </p>
         ) : null}
         {recipes.status === 'ready' ? (
-          <div ref={listRef} tabIndex={-1} className="craft-list" role="listbox" aria-label="Рецепты">
+          <div ref={listRef} className="craft-list" role="listbox" aria-label="Рецепты">
             {readyRecipes.map((recipe) => (
               <button
                 key={recipe.slug}
                 type="button"
                 className={recipe.slug === selected?.slug ? 'craft-row is-selected' : 'craft-row'}
+                data-entry=""
+                tabIndex={recipe.slug === selected?.slug ? 0 : -1}
                 role="option"
                 aria-selected={recipe.slug === selected?.slug}
                 onClick={() => selectRecipe(recipe)}

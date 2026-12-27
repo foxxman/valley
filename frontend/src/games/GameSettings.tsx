@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../game/ui/dialogFocus';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from '../auth/session';
 import { renameGame } from './api';
@@ -6,6 +7,7 @@ import { maxGameNameLength } from './types';
 
 type GameSettingsProps = {
   game: Game;
+  onOpenChange?: (open: boolean) => void;
   onRenamed: (game: Game) => void;
 };
 
@@ -14,10 +16,15 @@ const copyLabel = {
   done: 'Скопировано',
 } as const;
 
-export function GameSettings({ game, onRenamed }: GameSettingsProps) {
+export function GameSettings({ game, onRenamed, onOpenChange }: GameSettingsProps) {
   const { player } = useSession();
   const canRename = player?.id === game.owner.id;
   const [open, setOpen] = useState(false);
+  const dialog = useDialogFocus<HTMLFormElement>(open);
+  function toggle() {
+    setOpen(!open);
+    onOpenChange?.(!open);
+  }
   const [name, setName] = useState(game.name);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -30,7 +37,7 @@ export function GameSettings({ game, onRenamed }: GameSettingsProps) {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!canRename) {
+    if (!canRename || pending) {
       return;
     }
     setPending(true);
@@ -55,9 +62,16 @@ export function GameSettings({ game, onRenamed }: GameSettingsProps) {
   }
 
   return (
-    <div className="settings-anchor">
+    <div className="settings-anchor" onKeyDown={event => {
+      if (!open) return;
+      event.stopPropagation();
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        toggle();
+      }
+    }}>
       {open ? (
-        <form className="panel corner-panel" onSubmit={onSubmit}>
+        <form ref={dialog} role="dialog" aria-label="Настройки игры" className="panel corner-panel" onSubmit={onSubmit}>
           <h2>Настройки игры</h2>
           <label>
             Название
@@ -90,14 +104,15 @@ export function GameSettings({ game, onRenamed }: GameSettingsProps) {
               {copied ? copyLabel.done : copyLabel.idle}
             </button>
             {canRename ? (
-              <button type="submit" disabled={pending}>
-                Сохранить
+              <button type="submit" aria-disabled={pending}>
+                {pending ? "Сохраняю…" : "Сохранить"}
               </button>
             ) : null}
           </div>
+          <button className="secondary" type="button" onClick={toggle}>Закрыть · Esc</button>
         </form>
       ) : null}
-      <button type="button" onClick={() => setOpen((value) => !value)}>
+      <button type="button" aria-expanded={open} onClick={toggle}>
         Настройки игры
       </button>
     </div>

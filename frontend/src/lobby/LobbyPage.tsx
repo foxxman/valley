@@ -1,5 +1,5 @@
 import { Backdrop } from '../app/Backdrop';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSession } from '../auth/session';
 import type { Game } from '../games/types';
@@ -18,6 +18,16 @@ export function LobbyPage() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
+  const launcher = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!dialog) launcher.current?.focus();
+  }, [dialog]);
+
+  function openDialog(next: Dialog, button: HTMLButtonElement) {
+    launcher.current = button;
+    setDialog(next);
+  }
+
   function enterGame(next: Game) {
     navigate(`/play/${next.id}`);
   }
@@ -34,13 +44,13 @@ export function LobbyPage() {
           </p>
         ) : null}
         <div className="menu">
-          <button type="button" onClick={() => setDialog('create')}>
+          <button type="button" onClick={event => openDialog('create', event.currentTarget)}>
             {menuAction.create}
           </button>
-          <button type="button" onClick={() => setDialog('find')}>
+          <button type="button" onClick={event => openDialog('find', event.currentTarget)}>
             {menuAction.find}
           </button>
-          <button type="button" onClick={() => setDialog('mine')}>
+          <button type="button" onClick={event => openDialog('mine', event.currentTarget)}>
             {menuAction.mine}
           </button>
           <button type="button" className="secondary" onClick={() => void logout()}>

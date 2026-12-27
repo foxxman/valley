@@ -1,3 +1,4 @@
+import { isEnter, modified, useDialogFocus } from '../ui/dialogFocus';
 import { RoofPreview, roofStatus } from '../roof/Preview';
 import { footprint } from '../map/footprint';
 import { type RoofPlan } from '../roof/plan';
@@ -27,6 +28,7 @@ export type PlacementBridge = {
 type Props = { game: Phaser.Game; gameId: string; slot: InventorySlot; available?: number; close: () => void };
 
 export function Placement({ game, gameId, slot, available = slot.quantity, close }: Props) {
+  const dialog = useDialogFocus<HTMLDivElement>();
   const bridge: PlacementBridge = game.registry.get(placementBridge);
   const slug = slot.item.slug;
   const deck = slug === 'wood-bridge';
@@ -73,6 +75,10 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
       game.scale.off('resize', refresh);
     };
   }, [game, bridge, kind]);
+
+  useEffect(() => {
+    dialog.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});
+  }, [dialog, selected]);
 
   function choose(index: number) {
     if (pending.current) return;
@@ -155,13 +161,17 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
 
   useEffect(() => {
     function handle(event: KeyboardEvent) {
+      if (modified(event)) return;
       const code = event.code;
-      if (code.startsWith('Arrow')) choose(moveIndex(selected, code, board.cells.length, side));
-      else if (code === 'KeyR' && building) {
+      if (isEnter(code) && event.target instanceof window.HTMLElement && event.target.closest('.placement-hud')) return;
+      if (code.startsWith('Arrow')) {
+        const next = moveIndex(selected, code, board.cells.length, side);
+        choose(next);
+      } else if (code === 'KeyR' && building) {
         if (!event.repeat) rotate();
       } else if (code === 'Escape') {
         if (!pending.current) close();
-      } else if (code === 'KeyE' || code === 'Enter') {
+      } else if (code === 'KeyE' || isEnter(code)) {
         if (!event.repeat) void confirm();
       } else return;
       event.preventDefault();
@@ -172,14 +182,14 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
   });
 
   return (
-    <div className="placement" role="dialog" aria-label={`Размещение · ${slot.item.name}`}>
+    <div ref={dialog} className="placement" aria-modal="true" role="dialog" aria-label={`Размещение · ${slot.item.name}`}>
       {plan && <RoofPreview plan={plan} left={board.left - board.cells[0].x * board.size}
         top={board.top - board.cells[0].y * board.size} size={board.size} />}
       <div className={roof ? 'placement-grid roof-grid' : 'placement-grid'} style={{ left: board.left, top: board.top,
         gridTemplateColumns: `repeat(${side}, ${board.size}px)`, gridAutoRows: board.size }}>
         {board.cells.map(({ x, y, free }, i) =>
           <button type="button" key={i} aria-label={`${x}, ${y} · ${free ? 'свободно' : 'занято'}`}
-            aria-pressed={selected === i} className={free ? 'free' : 'blocked'}
+            tabIndex={selected === i ? 0 : -1} aria-pressed={selected === i} className={free ? 'free' : 'blocked'}
             onClick={() => choose(i)}>
             {span?.filter(p => p.x === x && p.y === y).map(p =>
               <img key={p.frame} src={buildingUrl(p.frame)} alt="" />)}
