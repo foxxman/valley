@@ -58,7 +58,7 @@ export function loadMap(gameId: string, { cx, cy }: Center): Promise<MapResult<M
   return send<MapJournal>(`/api/games/${encodeURIComponent(gameId)}/map?cx=${cx}&cy=${cy}`);
 }
 
-export function placeItem(gameId: string, body: { x: number; y: number; slot: number; kind: string; roofPlan?: string }) {
+export function placeItem(gameId: string, body: { x: number; y: number; slot: number; kind: string; bridgePlan?: string; roofPlan?: string }) {
   return send<Gathered>(`/api/games/${encodeURIComponent(gameId)}/actions/place`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

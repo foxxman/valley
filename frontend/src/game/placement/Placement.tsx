@@ -1,5 +1,6 @@
 import { RoofPreview, roofStatus } from '../roof/Preview';
-import { roofConfirmation, type RoofPlan } from '../roof/plan';
+import { footprint } from '../map/footprint';
+import { type RoofPlan } from '../roof/plan';
 import { useEffect, useRef, useState } from 'react';
 import type Phaser from 'phaser';
 import type { InventorySlot } from '../inventory/types';
@@ -28,7 +29,8 @@ type Props = { game: Phaser.Game; gameId: string; slot: InventorySlot; available
 export function Placement({ game, gameId, slot, available = slot.quantity, close }: Props) {
   const bridge: PlacementBridge = game.registry.get(placementBridge);
   const slug = slot.item.slug;
-  const building = isBuildingItem(slug);
+  const deck = slug === 'wood-bridge';
+  const building = isBuildingItem(slug) || deck;
   const roof = slug === 'roof-tile';
   const post = slug === 'wood-post';
   const [vertical, setVertical] = useState(false);
@@ -46,9 +48,14 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
   const alive = useRef(true);
   const target = board.cells[selected];
   const plan = roof && target.free ? bridge.plan(target.x, target.y) : null;
-  const allowed = target.free && (!plan || (!plan.error && available >= plan.cells.length));
+  const span = target.free ? target.span : undefined;
+  const bridgePlan = span ? footprint(target, span) : undefined;
+  const allowed = target.free && (!span || span.length <= available) && (!plan || (!plan.error && available >= plan.cells.length));
 
-  const hint = plan ? roofStatus(plan, available) : target.free
+  const hint = deck ? !span ? 'Между опорами до двух клеток · R — повернуть'
+    : available < span.length ? 'Не хватает секций моста'
+    : 'Секций на пролёт — ' + span.length + ' · R — повернуть'
+    : target.waterPost ? 'Опора моста · сверху нужна секция настила' : plan ? roofStatus(plan, available) : target.free
     ? 'WASD — идти · Стрелки или мышь — выбрать клетку'
     : slug === 'wood-door' ? 'Нужен проём между двумя стенами' : 'Клетка занята';
   const tall = post || slug === 'wood-wall' || slug === 'wood-door';
@@ -86,11 +93,11 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
     setBoard(current);
     const cell = current.cells[selected];
     if (!cell.free) return;
-    if (plan && (target.x !== cell.x || target.y !== cell.y)) {
-      setError('Проверьте новое положение крыши');
+    if ((plan || deck) && (target.x !== cell.x || target.y !== cell.y)) {
+      setError('Проверьте новое положение');
       return;
     }
-    const roofPlan = plan ? roofConfirmation(cell, plan.cells) : undefined;
+    const roofPlan = plan ? footprint(cell, plan.cells) : undefined;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -111,12 +118,16 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
       }
       if (plan) {
         const preview = bridge.plan(cell.x, cell.y);
-        if (preview.error || roofConfirmation(cell, preview.cells) !== roofPlan) {
+        if (preview.error || footprint(cell, preview.cells) !== roofPlan) {
           setError('Комната изменилась. Проверьте форму и стоимость крыши');
           return;
         }
       }
-      const result = await placeItem(gameId, { x: cell.x, y: cell.y, slot: slot.index, kind, roofPlan });
+      if (deck && (!available.span || footprint(cell, available.span) !== bridgePlan)) {
+        setError('Опоры изменились. Проверьте пролёт');
+        return;
+      }
+      const result = await placeItem(gameId, { x: cell.x, y: cell.y, slot: slot.index, kind, roofPlan, bridgePlan });
       if (!alive.current) return;
       if (!result.ok) {
         if (['unknown', 'roof_changed', 'missing_item', 'roof_materials'].includes(result.code)) bridge.refresh();
@@ -170,8 +181,10 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
           <button type="button" key={i} aria-label={`${x}, ${y} · ${free ? 'свободно' : 'занято'}`}
             aria-pressed={selected === i} className={free ? 'free' : 'blocked'}
             onClick={() => choose(i)}>
-            {selected === i && free && <img className={previewClass}
-              src={building ? buildingUrl(buildingFrame(kind, bridge.mask(x, y))) : itemIconUrl(slot.item.iconKey)} alt="" />}
+            {span?.filter(p => p.x === x && p.y === y).map(p =>
+              <img key={p.frame} src={buildingUrl(p.frame)} alt="" />)}
+            {!deck && selected === i && free && <img className={target.waterPost ? '' : previewClass}
+              src={target.waterPost ? buildingUrl('bridge/32') : building ? buildingUrl(buildingFrame(kind, bridge.mask(x, y))) : itemIconUrl(slot.item.iconKey)} alt="" />}
             {!free && i !== Math.floor(board.cells.length / 2) && '×'}
           </button>)}
       </div>

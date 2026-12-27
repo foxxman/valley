@@ -1,3 +1,4 @@
+import { railBlocks } from '../world/bridge';
 import { overlapCenter } from '../map/position';
 import Phaser from 'phaser';
 import { gameEnv } from '../env';
@@ -98,15 +99,13 @@ export class Player {
     vy = (vy / length) * moveSpeed * delta;
 
     const { x, y } = this.sprite;
-    const nextX = this.sprite.x + vx;
-    const nextY = this.sprite.y + vy;
-
-    if (this.canOccupy(nextX, this.sprite.y)) {
-      this.sprite.x = nextX;
-    }
-
-    if (this.canOccupy(this.sprite.x, nextY)) {
-      this.sprite.y = nextY;
+    // A long frame must not skip a rail or a one-cell barrier.
+    const steps = Math.ceil(Math.max(Math.abs(vx), Math.abs(vy)) / (this.tileSize / 5));
+    for (let i = 0; i < steps; i++) {
+      const nextX = this.sprite.x + vx / steps;
+      const nextY = this.sprite.y + vy / steps;
+      if (this.canOccupy(nextX, this.sprite.y)) this.sprite.x = nextX;
+      if (this.canOccupy(this.sprite.x, nextY)) this.sprite.y = nextY;
     }
     if (Math.floor(x / this.tileSize) !== Math.floor(this.sprite.x / this.tileSize) ||
         Math.floor(y / this.tileSize) !== Math.floor(this.sprite.y / this.tileSize)) {
@@ -161,10 +160,14 @@ export class Player {
       { x: x + this.halfSize, y: y + this.halfSize },
     ];
 
+    const cx = Math.floor(this.sprite.x / this.tileSize);
+    const cy = Math.floor(this.sprite.y / this.tileSize);
+    const nx = Math.floor(x / this.tileSize), ny = Math.floor(y / this.tileSize);
     return points.every((point) => {
       const tileX = Math.floor(point.x / this.tileSize);
       const tileY = Math.floor(point.y / this.tileSize);
-      return this.world.isWalkableAt(tileX, tileY);
+      return this.world.isWalkableAt(tileX, tileY) &&
+        !railBlocks(this.world, cx, cy, tileX, tileY) && !railBlocks(this.world, nx, ny, tileX, tileY);
     });
   }
 }

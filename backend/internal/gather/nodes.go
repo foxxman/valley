@@ -29,6 +29,10 @@ func breakable(kind string) (node, bool) {
 		}
 	}
 	switch kind {
+	case mapstate.BridgePost:
+		return placed("wood-post", mapstate.LayerFeature), true
+	case mapstate.Bridge:
+		return placed(kind, mapstate.LayerFloor), true
 	case "wood-wall", "wood-wall-v":
 		return placed("wood-wall", mapstate.LayerFeature), true
 	case "wood-door", "wood-door-open", "wood-door-v", "wood-door-v-open":

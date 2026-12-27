@@ -28,10 +28,10 @@ func (s *Service) Place(ctx context.Context, gameID, playerID string, x, y, slot
 	return s.PlaceConfirmed(ctx, gameID, playerID, x, y, slot, kind, "")
 }
 
-func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, roofPlan string) (Result, error) {
+func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x, y, slot int, kind, confirmedPlan string) (Result, error) {
 	slug := strings.TrimSuffix(kind, "-v")
 	switch slug {
-	case "wood-wall", "wood-door", "wood-floor":
+	case mapstate.Bridge, "wood-wall", "wood-door", "wood-floor":
 	case "workbench", "chest", "wood-post", mapstate.RoofTile:
 		if slug != kind {
 			return Result{}, ErrInvalidKind
@@ -48,12 +48,12 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 		return Result{}, err
 	}
 	px, py, ok := s.presence.Position(gameID, playerID)
-	ownTile := (layer == mapstate.LayerFloor || kind == mapstate.RoofTile) && x == tileOf(px) && y == tileOf(py)
+	ownTile := (slug == mapstate.Bridge || layer == mapstate.LayerFloor || kind == mapstate.RoofTile) && x == tileOf(px) && y == tileOf(py)
 	if !ok || (!placementReach(px, py, x, y) && !ownTile) {
 		return Result{}, ErrNotInReach
 	}
 	if kind == mapstate.RoofTile {
-		return s.placeRoof(ctx, gameID, playerID, x, y, slot, roofPlan)
+		return s.placeRoof(ctx, gameID, playerID, x, y, slot, confirmedPlan)
 	}
 	base, err := worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
 	if err != nil {
@@ -64,6 +64,31 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 		return Result{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	if slug == mapstate.Bridge {
+		cells, err := mapstate.BuildBridge(ctx, tx, gameID, x, y, g.GeneratorVersion, g.WorldSeed, kind, confirmedPlan)
+		if err != nil {
+			return Result{}, err
+		}
+		if len(cells) == 0 {
+			return Result{}, ErrBlocked
+		}
+		for _, c := range cells {
+			if err := s.checkPlacementPath(ctx, tx, gameID, playerID, c.X, c.Y); err != nil {
+				return Result{}, err
+			}
+		}
+		paid, err := inventory.ConsumeStack(ctx, tx, gameID, playerID, slot, slug, len(cells))
+		if err != nil {
+			return Result{}, err
+		}
+		if !paid {
+			return Result{}, ErrMissingItem
+		}
+		return s.finishBatch(ctx, tx, gameID, playerID, cells)
+	}
+	if kind == "wood-post" && base.Terrain == "water" {
+		kind = mapstate.BridgePost
+	}
 	placed, err := mapstate.PlaceFeature(ctx, tx, gameID, x, y, kind, base)
 	if err != nil {
 		return Result{}, err
@@ -152,7 +177,7 @@ func (s *Service) commitChange(ctx context.Context, tx pgx.Tx, gameID string, ce
 	if !changed {
 		return commit()
 	}
-	blocking := value != nil && *value != "wood-door-open" && *value != "wood-door-v-open"
+	blocking := value != nil && *value != mapstate.BridgePost && *value != "wood-door-open" && *value != "wood-door-v-open"
 	ok, err := s.presence.CommitPassability(gameID, cell.X, cell.Y, blocking, commit)
 	if err != nil {
 		return err

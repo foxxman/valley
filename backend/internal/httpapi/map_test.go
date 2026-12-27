@@ -388,7 +388,7 @@ func (f *fakeMap) RemoveRoof(ctx context.Context, g, p string, x, y int, roofPla
 	return f.Gather(ctx, g, p, x, y, "roof-tile")
 }
 
-func TestRoofBatchBroadcast(t *testing.T) {
+func TestStructureBatchBroadcast(t *testing.T) {
 	tile := "roof-tile"
 	count := "3"
 	journal := &fakeMap{result: gather.Result{Cell: mapstate.Cell{X: 1, Y: 2, Layers: map[string]*string{"roof": &tile}},
@@ -420,4 +420,9 @@ func TestRoofBatchBroadcast(t *testing.T) {
 	check("strike", `{"x":1,"y":2,"kind":"wood-post"}`, 1)
 	journal.result = gather.Result{Cell: mapstate.Cell{X: 2, Layers: map[string]*string{"rubble": nil}}}
 	check("loot", `{"x":2,"y":0}`, 0)
+	deck := mapstate.Bridge
+	journal.result = gather.Result{Cell: mapstate.Cell{X: 1, Y: 2, Layers: map[string]*string{"floor": &deck}}, Cells: []mapstate.Cell{{X: 1, Y: 3, Layers: map[string]*string{"floor": &deck}}}}
+	check("place", `{"x":1,"y":2,"slot":0,"kind":"wood-bridge-v","bridgePlan":"0,0;0,1"}`, 1)
+	journal.strikeResult = gather.StrikeResult{Broken: true, Cell: mapstate.Cell{X: 1, Y: 1, Layers: map[string]*string{"feature": nil}}, Cells: []mapstate.Cell{{X: 1, Y: 2, Layers: map[string]*string{"floor": nil}}, {X: 1, Y: 3, Layers: map[string]*string{"floor": nil}}}}
+	check("strike", `{"x":1,"y":1,"kind":"bridge-post"}`, 2)
 }

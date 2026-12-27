@@ -25,6 +25,7 @@ const (
 	solid flags = 1 << iota
 	water
 	tree
+	deck
 	feature
 )
 
@@ -45,12 +46,24 @@ func (g grid) passable(t tile, canSwim bool) bool {
 		return false
 	}
 	f := c.cells[index(t)]
-	return f == 0 || (canSwim && f == water)
+	return f == 0 || f == (water|deck) || (canSwim && f == water)
 }
 
 func (g grid) swimming(t tile) bool {
 	c := g[region(t)]
-	return c != nil && c.cells[index(t)]&water != 0
+	return c != nil && c.cells[index(t)]&(water|deck) == water
+}
+
+// Swimming remains possible in open water, but never through the side rails.
+func (g grid) canStep(from, to tile) bool {
+	if !g.passable(to, true) {
+		return false
+	}
+	onDeck := func(t tile) bool {
+		c := g[region(t)]
+		return c != nil && c.cells[index(t)]&deck != 0
+	}
+	return !(onDeck(from) && g.swimming(to) || onDeck(to) && g.swimming(from))
 }
 
 func surface(kind string) flags {
@@ -70,6 +83,12 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		return
 	}
 	f := &c.cells[index(t)]
+	if v, ok := cell.Layers[mapstate.LayerFloor]; ok {
+		*f &^= deck
+		if v != nil && *v == mapstate.Bridge {
+			*f |= deck
+		}
+	}
 	if v, ok := cell.Layers[mapstate.LayerTree]; ok {
 		*f &^= tree
 		if v != nil {

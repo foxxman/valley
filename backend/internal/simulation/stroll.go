@@ -35,7 +35,7 @@ func stroll(start tile, g grid, rng *rand.Rand) []tile {
 			for _, d := range cardinal {
 				j := i + d.x + d.y*width
 				next := at(j)
-				if parent[j] != 0 || !g.passable(next, true) {
+				if parent[j] != 0 || !g.canStep(t, next) {
 					continue
 				}
 				arrival := cost + 1

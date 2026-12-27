@@ -118,7 +118,8 @@ test('NPC manager reuses images, smooths samples, keeps a grounded shadow and cl
 
 test('wanderer uses avatar poses, clips on the interpolated water tile and hides beneath roofs', () => {
   const { scene, images } = fakeScene();
-  const world = { getTileAt: x => x <= 0 ? 'grass' : 'water' };
+  let deck = false;
+  const world = { getTileAt: x => x <= 0 ? 'grass' : 'water', floorAt: () => deck ? 'wood-bridge' : null };
   const manager = new NpcManager(scene, 32, world);
   manager.replace([human, bunny]);
   manager.update(0, 16, null, human);
@@ -136,6 +137,13 @@ test('wanderer uses avatar poses, clips on the interpolated water tile and hides
   assert.equal(sprite.x, 80);
   assert.deepEqual(sprite.crop, [0, 0, 16, 13]);
   assert.equal(shadow.visible, false);
+  deck = true;
+  manager.update(116, 16, null, human);
+  assert.deepEqual(sprite.crop, []);
+  assert.ok(shadow.visible);
+  deck = false;
+  manager.update(132, 16, null, human);
+  assert.deepEqual(sprite.crop, [0, 0, 16, 13]);
   manager.replace([human]);
   manager.update(200, 100, { hiddenAt: () => true }, human);
   assert.equal(sprite.visible || shadow.visible, false);

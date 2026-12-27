@@ -48,6 +48,13 @@ func lockRegion(ctx context.Context, tx pgx.Tx, gameID string, x, y, radius int)
 	return err
 }
 
+func LockStrike(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind string) error {
+	if IsBridgePart(kind) {
+		return lockRegion(ctx, tx, gameID, x, y, bridgeRadius)
+	}
+	return LockBuilding(ctx, tx, gameID, x, y)
+}
+
 func LockBuilding(ctx context.Context, tx pgx.Tx, gameID string, x, y int) error {
 	return lockRegion(ctx, tx, gameID, x, y, roofRadius)
 }

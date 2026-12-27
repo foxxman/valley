@@ -5,6 +5,7 @@ import { RoofLayer } from '../roof/RoofLayer';
 import { planRoof } from '../roof/plan';
 import { roofFrames } from '../roof/tiles';
 import { actorDepth } from '../visual/depth';
+import { bridgeFrame, bridgeFrames, bridgeMask, isDeck } from '../world/bridge';
 import { blocksMovement, buildingFrame, isWall, isDoor, wallMask } from '../world/features';
 import { nearbyChests, interactionMapChanged, storageOpen, storageChanged, chestID } from '../storage/rules';
 import type { PlacementBridge } from '../placement/Placement';
@@ -93,7 +94,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   preload(): void {
-    for (const key of [...buildingTextures, ...roofFrames]) this.load.image(key, buildingUrl(key));
+    for (const key of [...buildingTextures, ...bridgeFrames, ...roofFrames]) this.load.image(key, buildingUrl(key));
     for (const [key, url] of Object.entries(ASSET_URLS)) {
       this.load.image(key, url);
     }
@@ -293,6 +294,11 @@ export class WorldScene extends Phaser.Scene {
       const x = Math.floor(this.player.sprite.x / this.tileSize) + this.player.facing.x;
       const y = Math.floor(this.player.sprite.y / this.tileSize) + this.player.facing.y;
       dismantle = dismantleTarget(x, y, this.world.featureAt(x, y), this.world.floorAt(x, y), this.world.rubbleAt(x, y));
+      // A player stranded on a single isolated platform can dismantle it and swim.
+      const cx = x - this.player.facing.x, cy = y - this.player.facing.y;
+      if (!dismantle && isDeck(this.world,cx,cy) && bridgeMask(this.world,cx,cy) === 0) {
+        dismantle = dismantleTarget(cx, cy, this.world.featureAt(cx,cy), this.world.floorAt(cx,cy));
+      }
     }
     const loot = use?.action === ActionKind.Loot ? this.world?.rubbleAt(use.x, use.y) : null;
     const tile = !paused && this.player && !isTextEntry(document.activeElement)
@@ -440,7 +446,7 @@ export class WorldScene extends Phaser.Scene {
       this.world.applyCell(cell);
       if (removedChest) this.game.events.emit(storageChanged, chestID(cell));
       changed = true;
-      collision ||= blocksMovement(layers.feature);
+      collision ||= blocksMovement(layers.feature) || 'floor' in layers;
       structure ||= 'feature' in layers || 'roof' in layers;
       if (Object.keys(layers).some(name => visualLayers[name])) {
         for (const chunk of this.world.affectedChunks(x, y)) dirty.set(chunk.cx + ',' + chunk.cy, chunk);
@@ -645,7 +651,7 @@ export class WorldScene extends Phaser.Scene {
           const ripple = visual.key === AssetKey.Water && hash % 9 === 0;
           drawStamp(ripple ? AssetKey.WaterRipple : visual.key, lx, ly, visual.angle);
           visual.extraTips?.forEach((angle) => drawStamp(INNER_TIP, lx, ly, angle));
-          if (!chunk.flora[ly * size + lx] && hash % 16 === 0) {
+          if (!chunk.flora[ly * size + lx] && hash % 16 === 0 && !isDeck(this.world, tx, ty)) {
             const sparkle = this.add.sprite((tx + 0.5) * this.tileSize, (ty + 0.5) * this.tileSize, GLINT + '-0')
               .setDisplaySize(this.tileSize, this.tileSize)
               .setDepth(1)
@@ -656,9 +662,13 @@ export class WorldScene extends Phaser.Scene {
 
         const feature = chunk.features[ly * size + lx];
         const floor = this.world.floorAt(tx, ty);
-        if (floor) drawStamp(buildingFrame(floor, 0, hash), lx, ly, 0);
+        if (floor === 'wood-bridge') {
+          drawStamp(bridgeFrame(bridgeMask(this.world, tx, ty), feature === 'bridge-post'), lx, ly, 0);
+        } else if (floor) drawStamp(buildingFrame(floor, 0, hash), lx, ly, 0);
         if (feature && (isWall(feature) || isDoor(feature))) {
           this.drawBuilding(visuals, this.world, tx, ty, feature, hash);
+        } else if (feature === 'bridge-post') {
+          if (!floor) drawStamp(bridgeFrame(32), lx, ly, 0);
         } else if (feature === AssetKey.WoodPost) {
           const foot = (ty + 1) * this.tileSize;
           visuals.push(this.add.image((tx + 0.5) * this.tileSize, foot, feature)

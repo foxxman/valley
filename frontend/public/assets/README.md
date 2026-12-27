@@ -48,3 +48,7 @@ Generation: `generate-chunk/`.
 - `buildings/roof-tile.png` — inventory and recipe icon.
 - `buildings/wood-post.png` — interior support and item icon.
 - `buildings/rubble.png` — walkable pile of recoverable roof tiles.
+
+### Деревянный мост
+
+В `buildings/bridge/` находятся спрайты 32×32. Кадры 00–15 кодируют открытые стороны битами север 1, восток 2, юг 4, запад 8. Кадры 16–31 повторяют маски с усиленными углами над столбом. Кадр 32 показывает опору до установки настила. Для предмета используется 10. Основа досок сгенерирована для игры, бортики и угловые крепления собраны по сетке.

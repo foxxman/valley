@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrRoofLockRequired = errors.New("final support strike requires room locks")
+var ErrRegionLockRequired = errors.New("final strike requires region locks")
 
 var ErrChestNotEmpty = errors.New("chest not empty")
 
@@ -233,8 +233,8 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	}
 	// Never upgrade a shared chunk lock in place. Two simultaneous final
 	// hits would otherwise wait on each other's shared locks.
-	if IsSupport(node.PresentValue) && !node.RegionLocked {
-		return Hit{}, ErrRoofLockRequired
+	if (IsSupport(node.PresentValue) || IsBridgePart(node.PresentValue)) && !node.RegionLocked {
+		return Hit{}, ErrRegionLockRequired
 	}
 	if err := upsertCell(ctx, tx, gameID, x, y, node.Layer, node.ClearedValue); err != nil {
 		return Hit{}, err

@@ -43,7 +43,7 @@ func (s *Service) placeRoof(ctx context.Context, gameID, playerID string, x, y, 
 	if !paid {
 		return Result{}, ErrRoofMaterials
 	}
-	return s.finishRoof(ctx, tx, gameID, playerID, cells)
+	return s.finishBatch(ctx, tx, gameID, playerID, cells)
 }
 
 func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y int, confirmed string) (Result, error) {
@@ -82,10 +82,10 @@ func (s *Service) RemoveRoof(ctx context.Context, gameID, playerID string, x, y 
 	if err != nil {
 		return Result{}, err
 	}
-	return s.finishRoof(ctx, tx, gameID, playerID, cells)
+	return s.finishBatch(ctx, tx, gameID, playerID, cells)
 }
 
-func (s *Service) finishRoof(ctx context.Context, tx pgx.Tx, gameID, playerID string, cells []mapstate.Cell) (Result, error) {
+func (s *Service) finishBatch(ctx context.Context, tx pgx.Tx, gameID, playerID string, cells []mapstate.Cell) (Result, error) {
 	bag, err := s.bags.Changed(ctx, tx, gameID, playerID)
 	if err != nil {
 		return Result{}, err

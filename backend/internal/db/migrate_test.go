@@ -15,7 +15,7 @@ func TestMigrationFiles(t *testing.T) {
 		"001_players.sql", "002_games.sql", "003_game_seed.sql", "004_inventory.sql",
 		"005_map.sql", "006_durability.sql", "007_stone.sql", "008_chest.sql",
 		"009_generator_version.sql", "010_player_positions.sql", "011_chest_slots.sql", "012_workbench.sql",
-		"013_wood_building.sql", "014_floor_durability.sql", "015_roof.sql", "016_map_revision.sql", "017_inventory_version.sql", "018_equipment.sql", "019_simulation_clock.sql",
+		"013_wood_building.sql", "014_floor_durability.sql", "015_roof.sql", "016_map_revision.sql", "017_inventory_version.sql", "018_equipment.sql", "019_simulation_clock.sql", "020_bridge.sql",
 	}
 	if !slices.Equal(names, want) {
 		t.Fatalf("names %v", names)
