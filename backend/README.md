@@ -40,6 +40,7 @@ flowchart TD
 | `cmd/server` | Точка входа и сборка зависимостей |
 | `internal/config` | Переменные окружения |
 | `internal/logger` | `slog` в stdout |
+| `internal/simulation` | [Игровое время, активные области, зайцы и WebSocket](SIMULATION.md) |
 | `internal/db` | Пул pgx и встроенные SQL-миграции |
 | `internal/httpapi` | Роуты, cookie, JSON-ошибки, Swagger UI |
 | `internal/health` | `GET /healthcheck` |

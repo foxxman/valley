@@ -31,6 +31,7 @@
 | Клавиши, полоска прочности, запекание чанка | `frontend/src/game/scenes/WorldScene.ts`. Это склейка сцены, не правила движения и не правила удара |
 | Ходьба, взгляд, коллизии | `frontend/src/game/entities/Player.ts` |
 | Чужой спрайт, в том числе в воде | `frontend/src/game/entities/RemoteAvatar.ts`, `frontend/src/game/entities/swim.ts` |
+| Симуляция и зайцы | `backend/SIMULATION.md`, `backend/internal/simulation/`, `frontend/src/game/npc/` |
 | Мини-карта | `frontend/src/game/ui/Minimap.ts` |
 | Ключи текстур мира | `frontend/src/game/assets.ts` |
 | Иконка предмета в рюкзаке | `frontend/src/game/inventory/icons.ts` |
@@ -47,7 +48,7 @@
 | Рецепты | `backend/internal/craft/recipes.go`. Хватит ли места после списания — `backend/internal/inventory/exchange.go` |
 | Журнал клеток | `backend/internal/mapstate/` |
 | Рюкзак и выдача предмета | `backend/internal/inventory/` |
-| Миграции `001`…`012` | `backend/internal/db/migrations/` |
+| Миграции `001`…`019` | `backend/internal/db/migrations/` |
 | Конфиг сервера | `backend/internal/config/config.go`, корневой `.env.example` |
 | Swagger | `GET /swagger/index.html`, спека в `backend/docs/` |
 | CI на PR и push в `main` | `.github/workflows/ci.yml`: `go vet`, `go test -race` с Postgres, `npm run build`, `npm test` |
@@ -71,4 +72,4 @@
 
 ## Чего в игре нет
 
-Не описывай как готовое: инструменты, выбрасывание предметов, демонтаж сундука, постройки, снос прудов, чат, друзей, бой, NPC. Слой `feature` отображает chest и workbench.
+Не описывай как готовое: инструменты, выбрасывание предметов, демонтаж сундука, постройки, снос прудов, чат, друзей, бой, NPC-людей. Слой `feature` отображает chest и workbench.

@@ -25,6 +25,7 @@ import (
 	"game/backend/internal/player"
 	"game/backend/internal/presence"
 	"game/backend/internal/realtime"
+	"game/backend/internal/simulation"
 )
 
 func main() {
@@ -76,6 +77,9 @@ func run() error {
 	defer stopPositions()
 	world.Register(router)
 	cells := mapstate.NewRepository(pool)
+	sim := simulation.New(pool, cells)
+	defer sim.Close()
+	world.SetSimulation(sim)
 	gathering := gather.NewService(pool, cells, bagRepo, games, world)
 	crafting := craft.NewService(pool, bagRepo, games, gathering)
 
@@ -89,7 +93,7 @@ func run() error {
 	httpapi.RegisterGames(mux, games, authService)
 	httpapi.RegisterInventory(mux, bags, authService)
 	httpapi.RegisterEquipment(mux, bagRepo, games, authService, world)
-	httpapi.RegisterMap(mux, gathering, authService, hub)
+	httpapi.RegisterMap(mux, gathering, authService, hub, sim)
 	httpapi.RegisterStorage(mux, gathering, authService, hub)
 	httpapi.RegisterCraft(mux, crafting, authService)
 	httpapi.RegisterPosition(mux, world, authService)

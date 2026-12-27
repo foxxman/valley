@@ -105,3 +105,25 @@ func TestReliableOverflowRequestsReconnect(t *testing.T) {
 	c.Send(Envelope{Type: "map"})
 	c.closeSend()
 }
+
+func TestSlowClientKeepsLastNPCViewWithoutCrowdingMap(t *testing.T) {
+	c := NewHub().Add("a", "a")
+	for range cap(c.events) / 2 {
+		c.Send(Envelope{Type: "map"})
+	}
+	for i := range 100 {
+		env, _ := NewEnvelope("npc_snapshot", "game:1", i)
+		c.Send(env)
+	}
+	c.Send(Envelope{Type: "map"})
+	if len(c.moves) != 1 || len(c.events) != cap(c.events)/2+1 {
+		t.Fatal("snapshot backlog")
+	}
+	for len(c.events) > 0 {
+		<-c.Events()
+	}
+	c.refillMoves()
+	if got := <-c.Events(); string(got.Payload) != "99" {
+		t.Fatal(got)
+	}
+}

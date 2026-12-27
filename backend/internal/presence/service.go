@@ -37,6 +37,7 @@ type occupant struct {
 // Service tracks who is inside a game and forwards their positions.
 // Active occupants and durable resume points are separate.
 type Service struct {
+	simulation Simulation
 	// Serialize equipment notifications with reading and publishing join snapshots.
 	// Position updates never wait for a database read.
 	handSync   sync.RWMutex
@@ -62,6 +63,16 @@ func New(hub *realtime.Hub, games Games) *Service {
 		committing: map[string]int{},
 	}
 }
+
+// Simulation receives ordered changes under the presence lock. Callbacks must
+// only enqueue data, never wait for storage or call back into presence.
+type Simulation interface {
+	Join(game.Game, *realtime.Client, float64, float64)
+	Move(string, *realtime.Client, float64, float64)
+	Leave(string, *realtime.Client)
+}
+
+func (s *Service) SetSimulation(sim Simulation) { s.simulation = sim }
 
 func (s *Service) Register(router *realtime.Router) {
 	router.Handle("subscribe", s.subscribe)
@@ -90,7 +101,8 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 	if err != nil {
 		return s.fail(client, err)
 	}
-	if _, err := s.games.Find(ctx, gameID); err != nil {
+	g, err := s.games.Find(ctx, gameID)
+	if err != nil {
 		return s.fail(client, err)
 	}
 	point, err := decodePoint(env.Payload)
@@ -123,6 +135,10 @@ func (s *Service) subscribe(ctx context.Context, client *realtime.Client, env re
 	others, color, fresh := s.admit(client, env.Room, point)
 	s.occupants[env.Room][client.PlayerID()].hand = hand
 	s.record(gameID, client.PlayerID(), point)
+	if s.simulation != nil {
+		g.ID = gameID
+		s.simulation.Join(g, client, point.x, point.y)
+	}
 	s.mu.Unlock()
 
 	if point != requested {
@@ -171,6 +187,9 @@ func (s *Service) position(_ context.Context, client *realtime.Client, env realt
 	}
 	current.x = point.x
 	current.y = point.y
+	if s.simulation != nil {
+		s.simulation.Move(gameID, client, point.x, point.y)
+	}
 	s.record(gameID, client.PlayerID(), point)
 	body := playerBody{
 		handState: current.hand,
@@ -199,6 +218,9 @@ func (s *Service) Disconnect(client *realtime.Client) {
 			continue
 		}
 		delete(occupants, client.PlayerID())
+		if s.simulation != nil {
+			s.simulation.Leave(strings.TrimPrefix(room, roomPrefix), client)
+		}
 		if len(occupants) == 0 {
 			delete(s.occupants, room)
 			if s.committing[room] == 0 {
