@@ -13,8 +13,9 @@ import (
 )
 
 type View struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Behavior string `json:"behavior,omitempty"`
 	point
 	Facing string `json:"facing"`
 	State  string `json:"state"`
@@ -22,7 +23,9 @@ type View struct {
 }
 
 type actor interface {
-	step(time.Duration, time.Duration, []point, []point, func(tile) bool)
+	update(time.Duration, time.Duration, []point, []point, grid)
+	canSwim() bool
+	sensesThreats() bool
 	location() point
 	relocate(tile)
 	due(time.Duration) bool
@@ -163,7 +166,7 @@ func (w *world) update(now time.Duration, people, sounds map[chunk][]point, want
 		if w.grid[c] == nil {
 			continue
 		}
-		if !w.grid.walkable(pos.tile()) {
+		if !w.grid.passable(pos.tile(), a.canSwim()) {
 			// A newly placed object wins. Find the closest free ring, never walk through it.
 			found := false
 			for r := 1; r <= 3 && !found; r++ {
@@ -171,7 +174,7 @@ func (w *world) update(now time.Duration, people, sounds map[chunk][]point, want
 				for x := -r; x <= r && !found; x++ {
 					for y := -r; y <= r; y++ {
 						to := tile{t.x + x, t.y + y}
-						if w.grid.walkable(to) {
+						if w.grid.passable(to, a.canSwim()) {
 							a.relocate(to)
 							c = region(to)
 							found = true
@@ -185,13 +188,15 @@ func (w *world) update(now time.Duration, people, sounds map[chunk][]point, want
 			}
 		}
 		nearby, noises = nearby[:0], noises[:0]
-		around(c, 1, func(k chunk) { nearby = append(nearby, people[k]...); noises = append(noises, sounds[k]...) })
+		if a.sensesThreats() {
+			around(c, 1, func(k chunk) { nearby = append(nearby, people[k]...); noises = append(noises, sounds[k]...) })
+		}
 		dt := now - a.updated
 		// A stimulus interrupts a scheduled wait. Unobserved movement runs at 10 Hz.
 		urgent := len(nearby)+len(noises) > 0
 		if urgent || (a.due(now) && (a.updated == 0 || dt >= 95*time.Millisecond)) {
 			before := a.view().State
-			a.step(now, min(dt, 125*time.Millisecond), nearby, noises, w.grid.walkable)
+			a.update(now, min(dt, 125*time.Millisecond), nearby, noises, w.grid)
 			a.updated = now
 			if urgent && before != a.view().State {
 				send = true

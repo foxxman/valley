@@ -176,3 +176,9 @@ func (r *rabbit) relocate(t tile) {
 	r.state = "idle"
 	r.until = 0
 }
+
+func (*rabbit) canSwim() bool       { return false }
+func (*rabbit) sensesThreats() bool { return true }
+func (r *rabbit) update(now, dt time.Duration, players, noises []point, g grid) {
+	r.step(now, dt, players, noises, g.walkable)
+}

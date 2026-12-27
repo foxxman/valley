@@ -170,7 +170,7 @@ export class WorldScene extends Phaser.Scene {
       if (this.game.registry.get(placementKey)) this.game.events.emit(placementChanged);
     };
     this.events.on(Phaser.Scenes.Events.RENDER, followPlacement);
-    this.npcs = new NpcManager(this, tileSize);
+    this.npcs = new NpcManager(this, tileSize, world);
     this.channel = openGameChannel({
       onNpcs: npcs => this.npcs?.replace(npcs),
       gameId: session.gameId,

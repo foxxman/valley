@@ -1,4 +1,4 @@
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import { AssetKey } from '../assets';
 import type { ChunkWorld } from '../world/chunkWorld';
 import { resolveTerrainVisual } from '../world/terrainVisual';
