@@ -1,0 +1,123 @@
+package simulation
+
+import (
+	"context"
+
+	"game/backend/internal/game"
+	"game/backend/internal/mapstate"
+	"game/backend/internal/worldgen"
+)
+
+const size = worldgen.ChunkSize
+
+type chunk struct{ x, y int }
+
+func region(t tile) chunk {
+	// Arithmetic shift is floor division, also west/north of the origin.
+	return chunk{t.x >> 4, t.y >> 4}
+}
+
+func index(t tile) int { return (t.y&(size-1))*size + (t.x & (size - 1)) }
+
+type flags uint8
+
+const (
+	solid flags = 1 << iota
+	tree
+	feature
+)
+
+type terrain struct {
+	revision int64
+	cells    [size * size]flags
+}
+
+type grid map[chunk]*terrain
+
+func (g grid) walkable(t tile) bool {
+	c := g[region(t)]
+	return c != nil && c.cells[index(t)] == 0
+}
+
+func (g grid) patch(cell mapstate.Cell, rev int64) {
+	t := tile{cell.X, cell.Y}
+	c := g[region(t)]
+	if c == nil || c.revision >= rev {
+		return
+	}
+	f := &c.cells[index(t)]
+	if v, ok := cell.Layers[mapstate.LayerTree]; ok {
+		*f &^= tree
+		if v != nil {
+			*f |= tree
+		}
+	}
+	if v, ok := cell.Layers[mapstate.LayerTerrain]; ok && v != nil {
+		*f &^= solid
+		if *v == "water" || *v == "stone" {
+			*f |= solid
+		}
+	}
+	if v, ok := cell.Layers[mapstate.LayerFeature]; ok {
+		*f &^= feature
+		if v != nil {
+			switch *v {
+			case "wood-wall", "wood-wall-v", "wood-post", "wood-door", "wood-door-v", "chest", "workbench":
+				*f |= feature
+			}
+		}
+	}
+}
+
+func (g grid) apply(edit change) {
+	g.patch(edit.cell, edit.cell.Revision)
+	for _, cell := range edit.extra {
+		g.patch(cell, edit.cell.Revision)
+	}
+}
+
+type windowRequest struct {
+	window  mapstate.Window
+	missing []chunk
+}
+
+type windowResult struct {
+	grid grid
+	err  error
+}
+
+// Only one asynchronous load per world. Generate just the missing strip
+// when a player crosses a boundary. Existing chunks stay live during I/O.
+func loadWindow(ctx context.Context, store terrainStore, game game.Game, req windowRequest) windowResult {
+	g := make(grid, len(req.missing))
+	for _, p := range req.missing {
+		if ctx.Err() != nil {
+			return windowResult{err: ctx.Err()}
+		}
+		base, err := worldgen.Chunk(game.GeneratorVersion, game.WorldSeed, p.x, p.y)
+		if err != nil {
+			return windowResult{err: err}
+		}
+		c := &terrain{revision: -1}
+		for i, b := range base {
+			if b.Tree {
+				c.cells[i] |= tree
+			}
+			if b.Terrain == "water" || b.Terrain == "stone" {
+				c.cells[i] |= solid
+			}
+		}
+		g[p] = c
+	}
+	snap, err := store.Snapshot(ctx, game.ID, req.window)
+	if err != nil {
+		return windowResult{err: err}
+	}
+	for _, cell := range snap.Cells {
+		g.patch(cell, snap.Revision)
+	}
+	for _, c := range g {
+		c.revision = snap.Revision
+	}
+	return windowResult{grid: g}
+}

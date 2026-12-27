@@ -59,9 +59,17 @@ func (c *Client) Send(env Envelope) {
 		return
 	}
 	switch env.Type {
+	case "npc_snapshot":
+		// A new complete view supersedes any queued view for this room.
+		key := movementKey{room: env.Room}
+		delete(c.moves, key)
+		if len(c.events) >= cap(c.events)/2 {
+			c.moves[key] = env
+			return
+		}
 	case "snapshot":
 		for k := range c.moves {
-			if k.room == env.Room {
+			if k.room == env.Room && k.player != "" {
 				delete(c.moves, k)
 			}
 		}

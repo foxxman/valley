@@ -1,3 +1,4 @@
+import { NpcManager } from '../npc/NpcManager';
 import { confirmActionPosition } from '../net/actionPosition';
 import { RoofRemoval } from '../roof/removal';
 import { RoofLayer } from '../roof/RoofLayer';
@@ -54,6 +55,8 @@ const barFill: Array<{ min: number; color: number }> = [
 ];
 
 export class WorldScene extends Phaser.Scene {
+  private npcs?: NpcManager;
+  private npcDebugKey?: Phaser.Input.Keyboard.Key;
   private journal?: JournalWindow;
   private player: Player | null = null;
   private world: ChunkWorld | null = null;
@@ -167,7 +170,9 @@ export class WorldScene extends Phaser.Scene {
       if (this.game.registry.get(placementKey)) this.game.events.emit(placementChanged);
     };
     this.events.on(Phaser.Scenes.Events.RENDER, followPlacement);
+    this.npcs = new NpcManager(this, tileSize);
     this.channel = openGameChannel({
+      onNpcs: npcs => this.npcs?.replace(npcs),
       gameId: session.gameId,
       selfId: session.playerId,
       x: player.x,
@@ -201,6 +206,8 @@ export class WorldScene extends Phaser.Scene {
       this.alive = false;
       this.channel?.close();
       this.channel = null;
+      this.npcs?.destroy();
+      this.npcs = undefined;
       for (const avatar of this.remotes.values()) {
         avatar.destroy();
       }
@@ -218,6 +225,7 @@ export class WorldScene extends Phaser.Scene {
     if (!keyboard) {
       throw new Error('Keyboard input is required for the inventory');
     }
+    this.npcDebugKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F3);
     this.inventoryKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.I);
     this.craftKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F);
     this.closeMenuKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
@@ -261,6 +269,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    this.npcs?.update(time, delta, this.roofs, this.player.sprite);
     this.journal?.update(this.player.sprite, time);
     const tileX = Math.floor(this.player.sprite.x / this.tileSize);
     const tileY = Math.floor(this.player.sprite.y / this.tileSize);
@@ -492,6 +501,7 @@ export class WorldScene extends Phaser.Scene {
       }
       return;
     }
+    if (this.npcDebugKey && Phaser.Input.Keyboard.JustDown(this.npcDebugKey)) this.npcs?.toggleDebug();
     if (this.inventoryKey && Phaser.Input.Keyboard.JustDown(this.inventoryKey)) {
       session.onToggleInventory();
     }

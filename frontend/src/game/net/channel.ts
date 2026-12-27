@@ -1,3 +1,4 @@
+import { readNpcSnapshot, type Npc } from '../npc/snapshot';
 import type { MapCell } from '../map/types';
 
 export type RemotePlayer = {
@@ -33,6 +34,7 @@ type ChannelOptions = {
   y: number;
   onStrike?: (id: string, hand: string, facing: { x: number; y: number }) => void;
   onCorrection?: (x: number, y: number) => void;
+  onNpcs?: (npcs: Npc[]) => void;
   onPresence: (view: PresenceView) => void;
   onSubscribed: () => void;
   onChest: (x: number, y: number) => void;
@@ -58,7 +60,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const remotes = new Map<string, RemotePlayer>();
@@ -151,6 +153,7 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const next = new WebSocket(`${protocol}//${location.host}/api/ws`);
     socket = next;
+    let npcTick = -1;
     next.onopen = () => {
       if (socket !== next) {
         return;
@@ -175,6 +178,14 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
         return;
       }
       if (message.room && message.room !== room) {
+        return;
+      }
+      if (message.type === 'npc_snapshot') {
+        const packet = readNpcSnapshot(message.payload);
+        if (packet && packet.tick > npcTick) {
+          npcTick = packet.tick;
+          onNpcs?.(packet.npcs);
+        }
         return;
       }
       if (message.type === 'positionCorrection') {
@@ -223,6 +234,7 @@ export function openGameChannel({ gameId, selfId, x, y, onStrike, onCorrection, 
       }
       pending?.finish(false);
       remotes.clear();
+      onNpcs?.([]);
       selfColor = null;
       emit();
       if (closed || replaced) {

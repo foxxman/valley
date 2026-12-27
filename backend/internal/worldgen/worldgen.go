@@ -14,18 +14,23 @@ type Cell struct {
 // At resolves a world tile, including negative coordinates. New algorithms
 // must be dispatched by version so old games never change under their journals.
 func At(version int, seed int64, x, y int) (Cell, error) {
+	cx, lx := locate(x)
+	cy, ly := locate(y)
+	chunk, err := Chunk(version, seed, cx, cy)
+	return chunk[ly*ChunkSize+lx], err
+}
+
+// Chunk uses the same version dispatch as At for bulk reads by the simulation.
+func Chunk(version int, seed int64, cx, cy int) ([ChunkSize * ChunkSize]Cell, error) {
 	generate := generateV1
 	if version == 3 {
 		generate = generateV3
 	} else if version == 2 {
 		generate = generateV2
 	} else if version != 1 {
-		return Cell{}, fmt.Errorf("unsupported world generator version %d", version)
+		return [ChunkSize * ChunkSize]Cell{}, fmt.Errorf("unsupported world generator version %d", version)
 	}
-	cx, lx := locate(x)
-	cy, ly := locate(y)
-	chunk := generate(uint32(seed), cx, cy)
-	return chunk[ly*ChunkSize+lx], nil
+	return generate(uint32(seed), cx, cy), nil
 }
 
 func locate(coord int) (chunk, local int) {

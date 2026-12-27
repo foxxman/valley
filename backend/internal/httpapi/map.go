@@ -78,8 +78,12 @@ type strikeBody struct {
 	Cell       cellBody            `json:"cell"`
 } //@name strikeResult
 
-func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession, publish mapPublisher) {
-	h := &mapHandler{journal: journal, sessions: sessions, publish: publish}
+type MapObserver interface {
+	MapChanged(gameID string, cell mapstate.Cell, extra []mapstate.Cell, strike bool)
+}
+
+func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession, publish mapPublisher, observers ...MapObserver) {
+	h := &mapHandler{observers: observers, journal: journal, sessions: sessions, publish: publish}
 	mux.HandleFunc("GET /api/games/{id}/map", h.list)
 	mux.HandleFunc("POST /api/games/{id}/actions/gather", h.gather)
 	mux.HandleFunc("POST /api/games/{id}/actions/place", h.place)
@@ -90,9 +94,10 @@ func RegisterMap(mux *http.ServeMux, journal MapService, sessions PlayerSession,
 }
 
 type mapHandler struct {
-	journal  MapService
-	sessions PlayerSession
-	publish  mapPublisher
+	observers []MapObserver
+	journal   MapService
+	sessions  PlayerSession
+	publish   mapPublisher
 }
 
 // list возвращает журнал текущих изменений карты.
@@ -177,6 +182,9 @@ func (h *mapHandler) gather(w http.ResponseWriter, r *http.Request) {
 // A whole roof changes in one transaction. Broadcast its cells in one frame
 // so a client never renders half a collapse or overflows its send queue.
 func (h *mapHandler) publishCells(gameID string, update mapstate.Cell, extra []mapstate.Cell, strike *strikeEvent) (cellBody, []cellBody) {
+	for _, obs := range h.observers {
+		obs.MapChanged(gameID, update, extra, strike != nil)
+	}
 	cell := toCellBody(update)
 	room := presence.Room(gameID)
 	cells := toMapBody(extra).Cells

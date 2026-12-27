@@ -1,0 +1,266 @@
+// Package simulation owns one timeline per occupied game. Only its loop
+// mutates terrain and actors. Presence and committed edits feed a mailbox.
+package simulation
+
+import (
+	"context"
+	"log/slog"
+	"maps"
+	"strings"
+	"sync"
+	"time"
+
+	"game/backend/internal/game"
+	"game/backend/internal/mapstate"
+	"game/backend/internal/realtime"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type clockStore interface {
+	load(context.Context, string) (time.Duration, error)
+	save(context.Context, string, time.Duration) error
+}
+
+type postgresClock struct{ pool *pgxpool.Pool }
+
+func (c postgresClock) load(ctx context.Context, id string) (time.Duration, error) {
+	var ms int64
+	err := c.pool.QueryRow(ctx, "SELECT coalesce((SELECT elapsed_ms FROM simulation_clocks WHERE game_id=$1),0)", id).Scan(&ms)
+	return time.Duration(ms) * time.Millisecond, err
+}
+
+func (c postgresClock) save(ctx context.Context, id string, elapsed time.Duration) error {
+	_, err := c.pool.Exec(ctx, `INSERT INTO simulation_clocks(game_id,elapsed_ms) VALUES ($1,$2)
+ ON CONFLICT(game_id) DO UPDATE SET elapsed_ms=greatest(simulation_clocks.elapsed_ms,excluded.elapsed_ms)`, id, elapsed.Milliseconds())
+	return err
+}
+
+type terrainStore interface {
+	Snapshot(context.Context, string, mapstate.Window) (mapstate.Snapshot, error)
+}
+
+type Manager struct {
+	mu      sync.Mutex
+	worlds  map[string]*session
+	closed  bool
+	terrain terrainStore
+	clock   clockStore
+	wg      sync.WaitGroup
+}
+
+func New(pool *pgxpool.Pool, cells terrainStore) *Manager {
+	return &Manager{worlds: make(map[string]*session), terrain: cells, clock: postgresClock{pool}}
+}
+
+type change struct {
+	cell   mapstate.Cell
+	extra  []mapstate.Cell
+	strike bool
+}
+
+type observer struct {
+	client *realtime.Client
+	point
+	room string
+}
+
+type session struct {
+	game           game.Game
+	started, ended time.Time
+	cancel         context.CancelFunc
+	done           chan struct{}
+	players        map[string]observer
+	changes        []change
+	reset          bool
+}
+
+func (m *Manager) Join(g game.Game, c *realtime.Client, x, y float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	room := "game:" + g.ID
+	g.ID = strings.ToLower(g.ID)
+	s := m.worlds[g.ID]
+	if s == nil || !s.ended.IsZero() {
+		var prior chan struct{}
+		if s != nil {
+			prior = s.done
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		s = &session{game: g, started: time.Now(), done: make(chan struct{}), cancel: cancel, players: make(map[string]observer)}
+		m.worlds[g.ID] = s
+		m.wg.Add(1)
+		go m.run(ctx, s, prior)
+	}
+	s.players[c.PlayerID()] = observer{c, point{x, y}, room}
+}
+
+func (m *Manager) Move(id string, c *realtime.Client, x, y float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.worlds[strings.ToLower(id)]; s != nil {
+		p := s.players[c.PlayerID()]
+		if p.client == c {
+			p.point = point{x, y}
+			s.players[c.PlayerID()] = p
+		}
+	}
+}
+
+func (m *Manager) Leave(id string, c *realtime.Client) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.worlds[strings.ToLower(id)]; s != nil && s.players[c.PlayerID()].client == c {
+		delete(s.players, c.PlayerID())
+		if len(s.players) == 0 {
+			s.stop()
+		}
+	}
+}
+
+func (s *session) stop() {
+	if s.ended.IsZero() {
+		s.ended = time.Now()
+		s.cancel()
+	}
+}
+
+func (m *Manager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	for _, s := range m.worlds {
+		s.stop()
+	}
+	m.mu.Unlock()
+	m.wg.Wait()
+}
+
+func (m *Manager) MapChanged(id string, cell mapstate.Cell, extra []mapstate.Cell, strike bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.worlds[strings.ToLower(id)]; s != nil && s.ended.IsZero() {
+		// Drop the cache rather than grow an unbounded backlog of journal edits.
+		if len(s.changes) >= 256 {
+			s.reset = true
+			s.changes = nil
+		}
+		s.changes = append(s.changes, change{cell, extra, strike})
+	}
+}
+
+func (m *Manager) run(ctx context.Context, s *session, prior chan struct{}) {
+	defer m.wg.Done()
+	id := s.game.ID
+	defer func() {
+		m.mu.Lock()
+		if m.worlds[id] == s {
+			delete(m.worlds, id)
+		}
+		close(s.done)
+		m.mu.Unlock()
+	}()
+	// A rapid reconnect must see the preceding final checkpoint.
+	if prior != nil {
+		<-prior
+	}
+	var base time.Duration
+	for {
+		read, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		elapsed, err := m.clock.load(read, id)
+		cancel()
+		if err == nil {
+			base = elapsed
+			break
+		}
+		slog.Warn("simulation clock read", "game", id, "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+	stats := m.simulate(ctx, s, base)
+	m.mu.Lock()
+	elapsed := base + s.ended.Sub(s.started)
+	m.mu.Unlock()
+	for attempt := 0; attempt < 2; attempt++ {
+		save, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := m.clock.save(save, id, elapsed)
+		cancel()
+		if err == nil {
+			break
+		}
+		slog.Error("simulation clock save", "game", id, "err", err)
+	}
+	slog.Info("simulation unloaded", "game", id, "elapsed", elapsed, "peak_chunks", stats.chunks, "peak_npcs", stats.npcs, "slow_ticks", stats.slow)
+}
+
+type metrics struct{ chunks, npcs, slow int }
+
+func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) metrics {
+	w := newWorld(s.game)
+	var stats metrics
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	checkpoint := time.NewTicker(30 * time.Second)
+	defer checkpoint.Stop()
+	saved := make(chan error, 1)
+	saving := false
+	loaded := make(chan windowResult, 1)
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	var ready *windowResult
+	for {
+		select {
+		case <-ctx.Done():
+			return stats
+		case result := <-loaded:
+			ready = &result
+		case err := <-saved:
+			saving = false
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("simulation checkpoint", "err", err)
+			}
+		case <-checkpoint.C:
+			if !saving {
+				saving = true
+				elapsed := base + time.Since(s.started)
+				workers.Add(1)
+				go func() {
+					defer workers.Done()
+					write, cancel := context.WithTimeout(ctx, 3*time.Second)
+					defer cancel()
+					saved <- m.clock.save(write, s.game.ID, elapsed)
+				}()
+			}
+		case <-ticker.C:
+			start := time.Now()
+			m.mu.Lock()
+			players := maps.Clone(s.players)
+			edits, reset := s.changes, s.reset
+			s.changes, s.reset = nil, false
+			m.mu.Unlock()
+			if ctx.Err() != nil {
+				return stats
+			}
+			request := w.advance(base+start.Sub(s.started), players, edits, reset, ready)
+			ready = nil
+			if request != nil {
+				workers.Add(1)
+				go func() {
+					defer workers.Done()
+					read, cancel := context.WithTimeout(ctx, 4*time.Second)
+					defer cancel()
+					loaded <- loadWindow(read, m.terrain, s.game, *request)
+				}()
+			}
+			stats.chunks = max(stats.chunks, len(w.grid))
+			stats.npcs = max(stats.npcs, len(w.actors))
+			if time.Since(start) > 50*time.Millisecond {
+				stats.slow++
+			}
+		}
+	}
+}
