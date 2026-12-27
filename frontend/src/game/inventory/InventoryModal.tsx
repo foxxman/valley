@@ -44,7 +44,9 @@ export function InventoryModal({ view, onClose, onPlace, onEquip }: InventoryMod
       } else if (code.startsWith('Arrow')) {
         if (!menu && inventory) select(moveIndex(selected, code, inventory.capacity, 5));
       } else if (code === 'KeyE' || code === 'Enter') {
-        if (!event.repeat && (tool || (hand && document.activeElement?.id === 'stow'))) {
+        if (!event.repeat && code === 'Enter' && canPlace && tool && document.activeElement?.id !== 'stow') {
+          if (!busy) onPlace(current);
+        } else if (!event.repeat && (tool || (hand && document.activeElement?.id === 'stow'))) {
           void change(document.activeElement?.id === 'stow' ? -1 : selected);
         } else if (canPlace && !event.repeat) {
           if (menu) onPlace(current);
@@ -90,6 +92,7 @@ export function InventoryModal({ view, onClose, onPlace, onEquip }: InventoryMod
           </div>
           <div className="inventory-selection">
             <strong aria-live="polite">{current?.item.name ?? 'Пустая ячейка'}</strong>
+            {tool && canPlace && <button type="button" disabled={busy} onClick={() => onPlace(current)}>Разместить · Enter</button>}
             {tool ? <button type="button" disabled={busy} onClick={() => void change(selected)}>Взять в руку · E</button> :
             <button type="button" disabled={!canPlace} aria-expanded={menu && canPlace}
               onClick={() => showMenu(!menu)}>Действия · E ▾</button>}

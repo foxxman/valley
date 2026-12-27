@@ -1,5 +1,5 @@
 export function isPlaceable(kind: string | null | undefined) {
-  return kind === 'wood-bridge' || kind === 'chest' || kind === 'workbench' || kind === 'wood-post' || kind === 'roof-tile' || isBuildingItem(kind);
+  return kind === 'torch' || kind === 'wood-bridge' || kind === 'chest' || kind === 'workbench' || kind === 'wood-post' || kind === 'roof-tile' || isBuildingItem(kind);
 }
 
 export function isBuildingItem(kind: string | null | undefined) {

@@ -179,6 +179,10 @@ func (s *Service) Strike(ctx context.Context, gameID, playerID string, x, y int,
 	if err != nil {
 		return StrikeResult{}, err
 	}
+	if kind == "torch" && dy >= 0 {
+		// The back of a wall is inaccessible. Recheck the mount under the hit lock.
+		node.Target.FromBehind = true
+	}
 	node.Target.Generated = (kind == "tree" && base.Tree) || (kind == "stone" && base.Terrain == "stone")
 	// Routine damage uses the same local shared lock as gathering. Retry
 	// only a potentially destructive strike, re-reading the cell under all
@@ -288,5 +292,8 @@ func damagedNode(x, y, remaining int, target mapstate.Node) mapstate.Cell {
 
 func brokenNode(x, y int, target mapstate.Node) mapstate.Cell {
 	layers := map[string]*string{target.Layer: target.ClearedValue, target.DamageLayer(): nil}
+	if target.Layer == mapstate.LayerTorch {
+		delete(layers, target.DamageLayer())
+	}
 	return mapstate.Cell{X: x, Y: y, Layers: layers}
 }

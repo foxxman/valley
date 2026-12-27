@@ -70,7 +70,13 @@ export function placementCells(world: ChunkWorld, player: Position, others: Posi
         !world.floorAt(x,y) && !world.rubbleAt(x,y) && !world.roofAt(x,y)};
     }
     const flora = world.floraAt(x, y);
-    const free = (floor || x !== cx || y !== cy)
+    if (kind === 'torch') {
+      const mount = isWall(feature) || feature === 'wood-post';
+      return { x, y, free: (!feature || (mount && cy > y)) && !world.torchAt(x,y)
+        && !world.hasTreeAt(x,y) && !world.rubbleAt(x,y) && (!flora || flora === FloraKind.Grass1)
+        && (terrain === TileType.Grass || terrain === TileType.StoneShards) };
+    }
+    const free = (floor || !world.torchAt?.(x,y)) && (floor || x !== cx || y !== cy)
       && (terrain === TileType.Grass || terrain === TileType.StoneShards)
       && !world.hasTreeAt(x, y) && !world.rubbleAt(x, y) && !(floor ? world.floorAt(x, y) : feature)
       && (!(door || isWall(kind)) || !world.roofAt(x, y))

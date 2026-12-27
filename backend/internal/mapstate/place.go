@@ -13,6 +13,10 @@ func lockCell(ctx context.Context, tx pgx.Tx, gameID string, x, y int) error {
 }
 
 func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind string, base worldgen.Cell) (bool, error) {
+	return PlaceFacing(ctx, tx, gameID, x, y, kind, base, y)
+}
+
+func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind string, base worldgen.Cell, playerY int) (bool, error) {
 	if err := lockPlacement(ctx, tx, gameID, x, y); err != nil {
 		return false, err
 	}
@@ -27,7 +31,7 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 		return false, err
 	}
 	defer rows.Close()
-	var feature, floor bool
+	var feature, floor, torch, mount bool
 	for rows.Next() {
 		var layer string
 		var value *string
@@ -35,7 +39,10 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 			return false, err
 		}
 		switch layer {
+		case LayerTorch:
+			torch = value != nil
 		case LayerFeature:
+			mount = value != nil && (*value == "wood-wall" || *value == "wood-wall-v" || *value == "wood-post")
 			feature = value != nil
 		case LayerFloor:
 			floor = value != nil
@@ -63,6 +70,14 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 	layer := PlacementLayer(kind)
 	occupied := (layer == LayerFloor && floor) || (layer == LayerFeature && feature)
 	ground := base.Terrain == "grass" || base.Terrain == "stone-shards"
+	if torch && (layer == LayerTorch || layer == LayerFeature) {
+		return false, nil
+	}
+	if layer == LayerTorch {
+		if feature && (!mount || playerY <= y) {
+			return false, nil
+		}
+	}
 	if kind == BridgePost {
 		if base.Terrain != "water" || feature || floor {
 			return false, nil
@@ -91,6 +106,9 @@ func PlaceFeature(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind 
 }
 
 func PlacementLayer(kind string) string {
+	if kind == "torch" {
+		return LayerTorch
+	}
 	if kind == "wood-floor" || kind == "wood-floor-v" {
 		return LayerFloor
 	}

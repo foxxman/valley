@@ -8,6 +8,7 @@ export function visibleRecipes(recipes: Recipe[], atWorkbench: boolean) {
 export function categoryOf(recipe: Recipe) {
   switch (recipe.result.slug) {
     case 'workbench':
+    case 'torch':
     case 'chest':
       return 'Обустройство';
     case 'wood-axe':

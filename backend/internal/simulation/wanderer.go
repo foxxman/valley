@@ -10,6 +10,7 @@ const humanSpeed = 160 // px/s, matching the default player
 // A role, not a home territory. The spawn chunk only identifies the
 // temporary population slot while the human travels across the active map.
 type wanderer struct {
+	sky           climate
 	id            string
 	pos           point
 	facing, state string
@@ -58,7 +59,11 @@ func (h *wanderer) update(now, dt time.Duration, _, _ []point, g grid) {
 			return
 		}
 		start := h.pos.tile()
-		h.path = stroll(start, g, h.rng)
+		if h.sky.shelter() || g.has(start, covered) {
+			h.path = refuge(h.pos, g, h.sky.shelter(), true)
+		} else {
+			h.path = stroll(start, g, h.rng)
+		}
 		// If a new obstacle interrupted a step, centre before changing axes.
 		if len(h.path) > 0 && h.pos != start.center() {
 			h.path = append([]tile{start}, h.path...)
@@ -69,11 +74,29 @@ func (h *wanderer) update(now, dt time.Duration, _, _ []point, g grid) {
 		}
 	}
 	speed := float64(humanSpeed)
+	if g.closed(h.path[0]) {
+		h.state = "idle"
+		return
+	}
+	if h.sky.Kind == "fog" {
+		speed *= 0.7
+	}
 	if g.swimming(h.pos.tile()) {
 		speed *= 0.5
 	}
+	// Stop on the approach tile until the door commit reaches the grid.
+	pixels := speed * dt.Seconds()
+	if len(h.path) > 1 && g.closed(h.path[1]) {
+		remaining := distance(h.pos, h.path[0].center()) * pixelsPerTile
+		if remaining == 0 {
+			h.path = h.path[1:]
+			h.state = "idle"
+			return
+		}
+		pixels = min(pixels, remaining)
+	}
 	from := h.pos.tile()
-	h.pos, h.facing, h.path = travel(h.pos, h.facing, h.path, speed*dt.Seconds(), func(t tile) bool {
+	h.pos, h.facing, h.path = travel(h.pos, h.facing, h.path, pixels, func(t tile) bool {
 		ok := g.canStep(from, t)
 		from = t
 		return ok

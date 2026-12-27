@@ -41,6 +41,10 @@ type resident struct {
 
 type world struct {
 	game             game.Game
+	forecast         climate
+	weatherAt        time.Duration
+	syncAt           time.Duration
+	doors            map[tile]time.Duration
 	grid             grid
 	wanted           map[chunk]bool
 	centers          map[chunk]bool
@@ -53,7 +57,7 @@ type world struct {
 }
 
 func newWorld(g game.Game) *world {
-	return &world{game: g, grid: make(grid), actors: make(map[string]*resident), last: make(map[*realtime.Client][]View)}
+	return &world{game: g, doors: make(map[tile]time.Duration), grid: make(grid), actors: make(map[string]*resident), last: make(map[*realtime.Client][]View)}
 }
 
 const radius = mapstate.Radius
@@ -160,6 +164,10 @@ func (w *world) advance(now time.Duration, players map[string]observer, edits []
 }
 
 func (w *world) update(now time.Duration, people, sounds map[chunk][]point, wanted map[chunk]bool, players map[string]observer) {
+	if w.forecast.Kind == "" || now >= w.weatherAt {
+		w.weatherAt = now.Truncate(time.Second) + time.Second
+		w.forecast = weatherAt(w.game.WorldSeed, now)
+	}
 	visible := make([]actor, 0, len(w.actors))
 	send := now >= w.sendAt
 	var nearby, noises []point
@@ -207,6 +215,12 @@ func (w *world) update(now time.Duration, people, sounds map[chunk][]point, want
 		// A stimulus interrupts a scheduled wait. Unobserved movement runs at 10 Hz.
 		urgent := len(nearby)+len(noises) > 0
 		if urgent || (a.due(now) && (a.updated == 0 || dt >= 95*time.Millisecond)) {
+			switch v := a.actor.(type) {
+			case *wanderer:
+				v.sky = w.forecast
+			case *rabbit:
+				v.sky = w.forecast
+			}
 			before := a.view().State
 			a.update(now, min(dt, 125*time.Millisecond), nearby, noises, w.grid)
 			a.updated = now
@@ -244,16 +258,17 @@ func (w *world) publish(now time.Duration, views map[chunk][]View, players map[s
 			lists[center] = list
 		}
 		next[p.client] = list
-		if prev, seen := w.last[p.client]; seen && slices.EqualFunc(prev, list, sameView) {
+		if prev, seen := w.last[p.client]; seen && now < w.syncAt && slices.EqualFunc(prev, list, sameView) {
 			continue
 		}
 		env, ok := packets[center]
 		if !ok {
 			var err error
 			env, err = realtime.NewEnvelope("npc_snapshot", p.room, struct {
-				Tick int64  `json:"tick"`
-				NPCs []View `json:"npcs"`
-			}{now.Milliseconds(), list})
+				Sky  climate `json:"sky"`
+				Tick int64   `json:"tick"`
+				NPCs []View  `json:"npcs"`
+			}{w.forecast, now.Milliseconds(), list})
 			if err != nil {
 				continue
 			}
@@ -261,6 +276,9 @@ func (w *world) publish(now time.Duration, views map[chunk][]View, players map[s
 		}
 		env.Room = p.room
 		p.client.Send(env)
+	}
+	if now >= w.syncAt {
+		w.syncAt = now + 5*time.Second
 	}
 	w.last = next
 }

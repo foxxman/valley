@@ -26,6 +26,7 @@ type Hit struct {
 // Node identifies a breakable object on one layer. A journal row replaces
 // the generator's answer, including a NULL row for an already removed tree.
 type Node struct {
+	FromBehind   bool
 	Layer        string
 	Generated    bool
 	PresentValue string
@@ -165,7 +166,7 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		SELECT layer, value
 		FROM map_cells
 		WHERE game_id = $1::uuid AND x = $2 AND y = $3
-			AND layer IN ($4, $5, $6)
+			AND layer IN ($4, $5, $6, 'torch')
 		FOR UPDATE
 	`, gameID, x, y, node.Layer, node.DamageLayer(), LayerFeature)
 	if err != nil {
@@ -181,6 +182,12 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 		var value *string
 		if err := rows.Scan(&layer, &value); err != nil {
 			return Hit{}, fmt.Errorf("lock node: %w", err)
+		}
+		if node.FromBehind && layer == LayerFeature && value != nil {
+			return Hit{Gone: true}, nil
+		}
+		if layer == LayerTorch && value != nil && node.Layer != LayerTorch {
+			return Hit{Gone: true}, nil
 		}
 		if layer == node.Layer {
 			present = value != nil && *value == node.PresentValue
@@ -198,6 +205,11 @@ func (r *Repository) Hit(ctx context.Context, tx pgx.Tx, gameID string, x, y, ma
 	}
 	if !present {
 		return Hit{Gone: true}, nil
+	}
+	// A torch has no durability of its own and never touches its support's wear.
+	if node.Layer == LayerTorch {
+		err := upsertCell(ctx, tx, gameID, x, y, LayerTorch, nil)
+		return Hit{Broken: err == nil}, err
 	}
 	// Transfers take the same feature row lock. Read contents after acquiring it.
 	if node.Layer == LayerFeature && node.PresentValue == "chest" {

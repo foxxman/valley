@@ -32,7 +32,7 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 	slug := strings.TrimSuffix(kind, "-v")
 	switch slug {
 	case mapstate.Bridge, "wood-wall", "wood-door", "wood-floor":
-	case "workbench", "chest", "wood-post", mapstate.RoofTile:
+	case "torch", "workbench", "chest", "wood-post", mapstate.RoofTile:
 		if slug != kind {
 			return Result{}, ErrInvalidKind
 		}
@@ -48,7 +48,7 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 		return Result{}, err
 	}
 	px, py, ok := s.presence.Position(gameID, playerID)
-	ownTile := (slug == mapstate.Bridge || layer == mapstate.LayerFloor || kind == mapstate.RoofTile) && x == tileOf(px) && y == tileOf(py)
+	ownTile := (kind == "torch" || slug == mapstate.Bridge || layer == mapstate.LayerFloor || kind == mapstate.RoofTile) && x == tileOf(px) && y == tileOf(py)
 	if !ok || (!placementReach(px, py, x, y) && !ownTile) {
 		return Result{}, ErrNotInReach
 	}
@@ -89,7 +89,7 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 	if kind == "wood-post" && base.Terrain == "water" {
 		kind = mapstate.BridgePost
 	}
-	placed, err := mapstate.PlaceFeature(ctx, tx, gameID, x, y, kind, base)
+	placed, err := mapstate.PlaceFacing(ctx, tx, gameID, x, y, kind, base, tileOf(py))
 	if err != nil {
 		return Result{}, err
 	}
@@ -149,6 +149,13 @@ func (s *Service) Door(ctx context.Context, gameID, playerID string, x, y int, k
 	if !ok || !adjacent(px, py, x, y) {
 		return cell, ErrNotInReach
 	}
+	return s.ToggleDoor(ctx, gameID, x, y, kind)
+}
+
+// ToggleDoor also serves server-controlled actors after their path check.
+func (s *Service) ToggleDoor(ctx context.Context, gameID string, x, y int, kind string) (mapstate.Cell, error) {
+	var cell mapstate.Cell
+	base := strings.TrimSuffix(kind, "-open")
 	next := base
 	if kind == base {
 		next += "-open"

@@ -1,3 +1,4 @@
+import { Atmosphere } from '../visual/Atmosphere';
 import { NpcManager } from '../npc/NpcManager';
 import { confirmActionPosition } from '../net/actionPosition';
 import { RoofRemoval } from '../roof/removal';
@@ -56,6 +57,7 @@ const barFill: Array<{ min: number; color: number }> = [
 ];
 
 export class WorldScene extends Phaser.Scene {
+  private atmosphere?: Atmosphere;
   private npcs?: NpcManager;
   private npcDebugKey?: Phaser.Input.Keyboard.Key;
   private journal?: JournalWindow;
@@ -149,6 +151,10 @@ export class WorldScene extends Phaser.Scene {
       syncPosition: () => this.channel?.syncPosition(player.x, player.y) ?? Promise.resolve(false),
       read: kind => {
         const cells = placementCells(world, player, this.latestRemotes, tileSize, kind);
+        if (kind === 'torch') for (const cell of cells) {
+          const front = cell.y + Number(!!world.featureAt(cell.x, cell.y));
+          if (this.roofs?.hiddenAt(cell.x, cell.y) || this.roofs?.hiddenAt(cell.x, front)) cell.free = false;
+        }
         const camera = this.cameras.main;
         return { cells, size: tileSize, left: cells[0].x * tileSize - Math.round(camera.scrollX),
           top: cells[0].y * tileSize - Math.round(camera.scrollY) };
@@ -173,8 +179,10 @@ export class WorldScene extends Phaser.Scene {
       if (this.game.registry.get(placementKey)) this.game.events.emit(placementChanged);
     };
     this.events.on(Phaser.Scenes.Events.RENDER, followPlacement);
+    this.atmosphere = new Atmosphere(this, world, tileSize);
     this.npcs = new NpcManager(this, tileSize, world);
     this.channel = openGameChannel({
+      onSky: (tick, sky) => this.atmosphere?.sync(tick, sky),
       onNpcs: npcs => this.npcs?.replace(npcs),
       gameId: session.gameId,
       selfId: session.playerId,
@@ -209,6 +217,8 @@ export class WorldScene extends Phaser.Scene {
       this.alive = false;
       this.channel?.close();
       this.channel = null;
+      this.atmosphere?.destroy();
+      this.atmosphere = undefined;
       this.npcs?.destroy();
       this.npcs = undefined;
       for (const avatar of this.remotes.values()) {
@@ -235,7 +245,7 @@ export class WorldScene extends Phaser.Scene {
     this.roofKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
     this.dismantleKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.X);
     this.gatherKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
-    this.highlight = this.add.graphics().setDepth(9);
+    this.highlight = this.add.graphics().setDepth(19);
     this.durabilityBars = this.add.graphics().setDepth(12);
     this.paintDurability();
 
@@ -273,6 +283,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    this.atmosphere?.update(this.player, this.remotes.values(), this.roofs);
     this.npcs?.update(time, delta, this.roofs, this.player.sprite);
     this.journal?.update(this.player.sprite, time);
     const tileX = Math.floor(this.player.sprite.x / this.tileSize);
@@ -309,7 +320,8 @@ export class WorldScene extends Phaser.Scene {
     const count = tile ? this.roofs?.tilesAbove(tile.x, tile.y) : 0;
     const roofPlan = tile && count ? this.roofs?.confirmationAt(tile.x, tile.y) : undefined;
     const progress = this.removal.update(time, !!this.roofKey?.isDown, count && !this.gatherBusy ? tile : null, roofPlan);
-    const hint = loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
+    if (use?.kind === 'torch') dismantle = null;
+    const hint = use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : 'X — разобрать постройку';
     const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
     this.dismantleHint?.setText(count ? hint + '\n' + roofHint + ' (+' + count + ' шт.)' : hint);
     this.paintHighlight(loot ? use : dismantle ?? use);
@@ -325,6 +337,12 @@ export class WorldScene extends Phaser.Scene {
   private currentTarget(): ActionTarget | null {
     if (!this.player || !this.world) {
       return null;
+    }
+    const cx = Math.floor(this.player.sprite.x / this.tileSize);
+    const cy = Math.floor(this.player.sprite.y / this.tileSize);
+    for (const {x,y} of [{x: cx + this.player.facing.x, y: cy + this.player.facing.y}, {x: cx, y: cy}]) {
+      if (this.world.torchAt(x,y) && !this.world.rubbleAt(x,y) && (!this.world.featureAt(x,y) || cy > y))
+        return {action: ActionKind.Strike, x, y, kind: 'torch'};
     }
     return actionTarget(
       (x, y) => this.world?.floraAt(x, y) ?? null,
@@ -389,7 +407,7 @@ export class WorldScene extends Phaser.Scene {
       if (!this.alive) return;
       if (!result.ok) {
         if (result.code === 'unknown' || result.code === 'roof_changed') refresh();
-        if (dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
+        if (target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
           this.showNotice(target.action === ActionKind.RemoveRoof && result.code === 'bag_full'
             ? 'Освободите место для всей черепицы' : result.message, true);
         }

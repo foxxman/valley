@@ -244,6 +244,7 @@ definitions:
         type: string
       kind:
         enum:
+        - torch
         - chest
         - workbench
         - wood-wall
@@ -351,6 +352,7 @@ definitions:
     properties:
       kind:
         enum:
+        - torch
         - tree
         - stone
         - wood-wall

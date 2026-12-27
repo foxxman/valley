@@ -40,6 +40,7 @@ type terrainStore interface {
 }
 
 type Manager struct {
+	Door    doorHandler
 	mu      sync.Mutex
 	worlds  map[string]*session
 	closed  bool
@@ -212,6 +213,25 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	var ready *windowResult
+	done := make(chan bool, 1)
+	var pending doorAction
+	var retry time.Duration
+	busy := false
+	defer func() {
+		if busy && <-done && pending.open {
+			w.doors[pending.at] = 0
+		}
+		// No actors remain in the unloaded game.
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		for t := range w.doors {
+			kind := "wood-door-open"
+			if w.grid.has(t, vertical) {
+				kind = "wood-door-v-open"
+			}
+			m.Door(cleanup, s.game.ID, t.x, t.y, kind)
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
@@ -245,7 +265,42 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 			if ctx.Err() != nil {
 				return stats
 			}
-			request := w.advance(base+start.Sub(s.started), players, edits, reset, ready)
+			now := base + start.Sub(s.started)
+			request := w.advance(now, players, edits, reset, ready)
+			if busy {
+				select {
+				case ok := <-done:
+					busy = false
+					retry = now + 150*time.Millisecond
+					if ok && pending.open {
+						w.doors[pending.at] = now + 500*time.Millisecond
+					}
+					if ok && !pending.open {
+						delete(w.doors, pending.at)
+					}
+					if !ok {
+						if pending.open {
+							retry = now + time.Second
+						} else {
+							// A player holding this door must not stall other doorways.
+							w.doors[pending.at] = now + time.Second
+						}
+					}
+				default:
+				}
+			}
+			if m.Door != nil && !busy && now >= retry {
+				if a, ok := w.nextDoor(now); ok {
+					pending, busy = a, true
+					workers.Add(1)
+					go func() {
+						defer workers.Done()
+						write, cancel := context.WithTimeout(ctx, time.Second)
+						defer cancel()
+						done <- m.Door(write, s.game.ID, a.at.x, a.at.y, a.kind)
+					}()
+				}
+			}
 			ready = nil
 			if request != nil {
 				workers.Add(1)

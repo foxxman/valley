@@ -64,9 +64,9 @@ func (r *Repository) Equip(ctx context.Context, gameID, playerID string, index i
 		_, err = tx.Exec(ctx, `DELETE FROM player_equipment WHERE game_id=$1 AND player_id=$2 AND slot=$3`, gameID, playerID, equipment.MainHand)
 	} else {
 		var slug, id string
-		err = tx.QueryRow(ctx, `DELETE FROM inventory_slots s USING items i
-    WHERE s.game_id=$1 AND s.player_id=$2 AND s.slot_index=$3 AND s.item_id=i.id AND s.quantity=1
-    RETURNING i.slug,i.id::text`, gameID, playerID, index).Scan(&slug, &id)
+		var quantity int
+		err = tx.QueryRow(ctx, `SELECT i.slug,i.id::text,s.quantity FROM inventory_slots s JOIN items i ON s.item_id=i.id
+    WHERE s.game_id=$1 AND s.player_id=$2 AND s.slot_index=$3 FOR UPDATE OF s`, gameID, playerID, index).Scan(&slug, &id, &quantity)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Inventory{}, ErrEquipment
 		}
@@ -76,9 +76,22 @@ func (r *Repository) Equip(ctx context.Context, gameID, playerID string, index i
 		if equipment.Find(slug).Slot != equipment.MainHand {
 			return Inventory{}, ErrEquipment
 		}
+		var used bool
+		used, err = ConsumeOne(ctx, tx, gameID, playerID, index, slug)
+		if err != nil {
+			return Inventory{}, err
+		}
+		if !used {
+			return Inventory{}, ErrEquipment
+		}
 		if old != "" {
-			_, err = tx.Exec(ctx, `INSERT INTO inventory_slots(game_id,player_id,slot_index,item_id,quantity)
+			if quantity == 1 {
+				// Swapping a single item preserves the selected slot.
+				_, err = tx.Exec(ctx, `INSERT INTO inventory_slots(game_id,player_id,slot_index,item_id,quantity)
     SELECT $1,$2,$3,id,1 FROM items WHERE slug=$4`, gameID, playerID, index, old)
+			} else {
+				err = r.Grant(ctx, tx, gameID, playerID, old, 1)
+			}
 			if err != nil {
 				return Inventory{}, err
 			}
