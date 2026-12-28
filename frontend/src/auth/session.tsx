@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { logout as logoutRequest, restoreSession } from './api';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { restoreSession } from './api';
+import { endSession, watchSession } from './gameSession';
 import type { Player } from './types';
 
 type SessionStatus = 'loading' | 'ready' | 'error';
@@ -46,6 +47,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
+  useLayoutEffect(() => {
+    if (!player) return;
+    return watchSession(player.id, () => {
+      setPlayerState(null);
+      setError('Сессия завершена. Войдите снова.');
+    });
+  }, [player]);
+
   const value = useMemo<SessionValue>(
     () => ({
       status,
@@ -57,12 +66,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setError('');
       },
       logout: async () => {
-        const result = await logoutRequest();
+        const result = await endSession().catch(() => ({ ok: false as const, message: 'Нет связи с сервером' }));
         if (!result.ok) {
           setError(result.message);
           return;
         }
         setPlayerState(null);
+        setError('');
         setStatus('ready');
       },
       retry: () => setAttempt((current) => current + 1),

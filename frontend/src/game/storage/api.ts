@@ -1,13 +1,12 @@
+import { gameFetch } from '../../auth/gameSession';
 import type { Inventory, InventorySlot } from '../inventory/types';
 
 async function request<T>(url: string, body?: object): Promise<T> {
-  const response = await fetch(url, {
+  const response = await gameFetch(url, {
     method: body ? 'POST' : 'GET',
     body: body && JSON.stringify(body),
     headers: body && { 'Content-Type': 'application/json' },
-    credentials: 'include',
     cache: 'no-store',
-    signal: AbortSignal.timeout(10000),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data?.error?.message ?? 'Не удалось обновить содержимое');

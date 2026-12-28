@@ -1,3 +1,4 @@
+import { canReconnect } from '../../auth/gameSession';
 import { readVitals, type Vitals, type RestPose } from '../ui/vitals';
 import { readSky, type Sky } from '../visual/sky';
 import { readNpcSnapshot, type Npc } from '../npc/snapshot';
@@ -269,7 +270,15 @@ export function openGameChannel({ onHousing,onVitals, gameId, selfId, x, y, onSt
         return;
       }
       retry += 1;
-      retryTimer = window.setTimeout(connect, Math.min(5000, 500 * retry));
+      const reconnect = async () => {
+        if (closed || socket !== next) return;
+        if (await canReconnect(selfId).catch(() => false)) {
+          if (!closed && socket === next) connect();
+        } else if (!closed && socket === next) {
+          retryTimer = window.setTimeout(reconnect, 5000);
+        }
+      };
+      retryTimer = window.setTimeout(reconnect, Math.min(5000, 500 * retry));
     };
   };
 

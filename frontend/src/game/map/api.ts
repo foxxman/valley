@@ -1,3 +1,4 @@
+import { gameFetch } from '../../auth/gameSession';
 import type { Center } from './window';
 import { initialPosition, type Position } from './position';
 import type { Inventory } from '../inventory/types';
@@ -116,7 +117,7 @@ export function strikeTree(
 async function send<T>(url: string, init?: RequestInit): Promise<MapResult<T>> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000), ...init });
+    response = await gameFetch(url, init);
   } catch {
     return { ok: false, status: 0, code: 'unknown', message: mapErrorMessage.unknown };
   }

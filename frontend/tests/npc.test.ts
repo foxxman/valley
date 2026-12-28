@@ -30,7 +30,7 @@ test('mixed NPC snapshots validate species-specific states and human behavior', 
   assert.equal(read({ ...human, kind: 'rabbit', state: 'swim' }), null);
 });
 
-test('NPC stream is isolated by room and connection and accepts a fresh tick after reconnect', t => {
+test('NPC stream is isolated by room and connection and accepts a fresh tick after reconnect', async t => {
   let socket;
   let reconnect;
   const install = (name, value) => {
@@ -55,7 +55,8 @@ test('NPC stream is isolated by room and connection and accepts a fresh tick aft
   send(8);
   send(6);
   socket.onclose();
-  reconnect();
+  install('fetch', async () => Response.json({ id: 'me' }));
+  await reconnect();
   send(0);
   channel.close();
   assert.deepEqual(frames, [[bunny], [], [bunny]]);

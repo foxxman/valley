@@ -1,3 +1,4 @@
+import { gameFetch } from '../auth/gameSession';
 import { gameErrorMessage } from './messages';
 import type { Game, GameErrorCode, GameResult } from './types';
 
@@ -50,9 +51,8 @@ export function deleteGame(id: string) {
 }
 
 async function send<T>(url: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<GameResult<T>> {
-  const response = await fetch(url, {
+  const response = await gameFetch(url, {
     method,
-    credentials: 'include',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => null);
