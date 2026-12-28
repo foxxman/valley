@@ -1,3 +1,4 @@
+import { farmHints, farmTarget } from '../world/farm';
 import { Atmosphere } from '../visual/Atmosphere';
 import { NpcManager } from '../npc/NpcManager';
 import { confirmActionPosition } from '../net/actionPosition';
@@ -78,6 +79,8 @@ export class WorldScene extends Phaser.Scene {
   private lastSentY = Number.NaN;
   private lastSentAt = Number.NEGATIVE_INFINITY;
   private positionDue = false;
+  private readonly uprooting = new RoofRemoval();
+  private uprootDown = false;
   private roofKey?: Phaser.Input.Keyboard.Key;
   private readonly removal = new RoofRemoval();
   private dismantleHint: Phaser.GameObjects.Text | null = null;
@@ -223,12 +226,22 @@ export class WorldScene extends Phaser.Scene {
     this.game.events.on('offerHome',offerHome);
     this.game.events.on('restRequest',restRequest);
     const onKey = (event: KeyboardEvent) => {
-      if (!isTextEntry(document.activeElement)) shortcuts.keydown(event);
+      if (!isTextEntry(document.activeElement)) {
+        if (event.code === 'KeyX' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
+            !event.defaultPrevented && !isPlayPaused(this.registry)) this.uprootDown = true;
+        shortcuts.keydown(event);
+      }
     };
+    const release = () => { this.uprootDown = false; };
+    const keyUp = (e: KeyboardEvent) => { if (e.code === 'KeyX') release(); };
+    window.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', release);
     window.addEventListener('keydown', onKey);
     const cleanup = () => {
       this.game.events.off('offerHome',offerHome);
       this.game.events.off('restRequest',restRequest);
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', release);
       window.removeEventListener('keydown', onKey);
       this.events.off(Phaser.Scenes.Events.RENDER, followPlacement);
       if (!this.alive) return;
@@ -353,12 +366,16 @@ export class WorldScene extends Phaser.Scene {
     if (use?.kind === 'torch') dismantle = null;
     const human=tile?this.npcs?.nearby(tile.x,tile.y,this.roofs):undefined;
     const bed=use && ['bed','soft-bed','royal-bed'].includes(use.kind);
-    const hint = human&&!use?'E — поговорить · '+human.person?.name : bed?'E — спать · B — доступ · X — разобрать':use?.kind==='berries'?'E — съесть ягоды':resting ? 'E — встать' : restSpot(use?.kind) ? 'E — отдыхать · X — разобрать' : use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : '';
+    const uproot = use?.kind === 'uproot' && !this.gatherBusy && tile ? use : null;
+    const clearing = this.uprooting.update(time, this.uprootDown, uproot);
+    const hint = clearing ? 'Удаление посева · ' + Math.floor(clearing * 100) + '%' :
+      use && farmHints[use.kind] ? farmHints[use.kind] : human&&!use?'E — поговорить · '+human.person?.name : bed?'E — спать · B — доступ · X — разобрать':use?.kind==='berries'?'E — съесть ягоды':resting ? 'E — встать' : restSpot(use?.kind) ? 'E — отдыхать · X — разобрать' : use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : '';
     const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
     const hints = [hint, human && use && 'T — поговорить', count && roofHint + ' (+' + count + ' шт.)'].filter(Boolean);
     this.dismantleHint?.setVisible(hints.length > 0).setText(hints.join('\n'));
     this.paintHighlight(loot ? use : dismantle ?? use);
     const action = this.shortcuts?.takeAction();
+    if (clearing === 1 && uproot) this.performAction(uproot, true);
     if (resting) {
       if (action === 'use') this.channel?.rest('wake');
       return;
@@ -378,7 +395,7 @@ export class WorldScene extends Phaser.Scene {
     if (progress === 1 && tile && roofPlan) {
       this.performAction({...tile, action: ActionKind.RemoveRoof, kind: 'roof-tile', roofPlan}, true);
     } else if (progress > 0) return;
-    else if (action === 'use' && use) this.performAction(use, false);
+    else if (action === 'use' && use && use.kind !== 'uproot') this.performAction(use, false);
     else if (action === 'dismantle' && dismantle) this.performAction(dismantle, true);
   }
 
@@ -391,6 +408,12 @@ export class WorldScene extends Phaser.Scene {
     for (const {x,y} of [{x: cx + this.player.facing.x, y: cy + this.player.facing.y}, {x: cx, y: cy}]) {
       if (this.world.torchAt(x,y) && !this.world.rubbleAt(x,y) && (!this.world.featureAt(x,y) || cy > y))
         return {action: ActionKind.Strike, x, y, kind: 'torch'};
+    }
+    const x = cx + this.player.facing.x, y = cy + this.player.facing.y;
+    if (this.world.getTileAt(x,y) === TileType.Grass && !this.world.hasTreeAt(x,y) &&
+        !this.world.featureAt(x,y) && !this.world.floorAt(x,y) && !this.world.rubbleAt(x,y)) {
+      const farm = farmTarget(x,y,this.world.floraAt(x,y),this.registry.get('mainHand'));
+      if (farm) return farm;
     }
     return actionTarget(
       (x, y) => this.world?.floorAt(x, y) ? null : this.world?.floraAt(x, y) ?? null,
@@ -416,7 +439,7 @@ export class WorldScene extends Phaser.Scene {
   private async performAction(target: ActionTarget, dismantling: boolean): Promise<void> {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
     if (!session || !this.channel || !this.player || !this.world || isTextEntry(document.activeElement) || this.gatherBusy) return;
-    if (target.action === ActionKind.Strike) this.player.pose.strike(this.player.facing);
+    if (target.action === ActionKind.Strike || farmHints[target.kind]) this.player.pose.strike(this.player.facing);
     this.gatherBusy = true;
     const refresh = () => {
       this.journal?.reconnect();
@@ -459,7 +482,10 @@ export class WorldScene extends Phaser.Scene {
       if (!this.alive) return;
       if (!result.ok) {
         if (result.code === 'unknown' || result.code === 'roof_changed') refresh();
-        if (target.kind === 'berries' || target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
+        if (farmHints[target.kind]) {
+          this.showNotice(result.code === 'missing_item' ? 'Нужно зерно пшеницы' :
+            result.code === 'placement_blocked' ? 'Нужна свободная земля и чистые соседние клетки' : result.message, true);
+        } else if (target.kind === 'berries' || target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
           this.showNotice(target.action === ActionKind.RemoveRoof && result.code === 'bag_full'
             ? 'Освободите место для всей черепицы' : result.message, true);
         }
@@ -474,6 +500,12 @@ export class WorldScene extends Phaser.Scene {
         });
       }
       this.applyMapCells(result.data.cell, result.data.cells);
+      if (farmHints[target.kind]) {
+        const state = result.data.cell.layers.flora;
+        if (state === 'wheat-ripe' || (target.kind === 'till' && !state) ||
+            (target.kind === 'clear-stubble' && state === 'stubble')) this.showNotice('Продолжайте · E');
+        if (state === 'stubble') this.showNotice('Сноп пшеницы +1');
+      }
       if (target.kind==='berries') this.showNotice('Ягоды · до +25 сытости');
       if (target.action === ActionKind.RemoveRoof) {
         this.showNotice('Крыша снята · +' + (1 + (result.data.cells?.length ?? 0)) + ' шт. черепицы');
@@ -739,7 +771,22 @@ export class WorldScene extends Phaser.Scene {
           visuals.push(...this.treeLayer.place(this, tx, ty, this.tileSize, hash));
         } else if (!floor) {
           const floraKind = chunk.flora[ly * size + lx];
-          if (wildBerries(floraKind,tx,ty)) drawStamp(AssetKey.Berries, lx, ly, 0);
+          if ((floraKind?.startsWith('wheat-') && floraKind !== 'wheat-cut') || floraKind === 'stubble') {
+            drawStamp(AssetKey.Tilled, lx, ly, 0);
+          }
+          if (floraKind === 'wheat-heading' || floraKind === 'wheat-ripe' || floraKind === 'wild-wheat') {
+            const foot = (ty + 1) * this.tileSize;
+            const ears = this.add.image((tx + 0.5) * this.tileSize, foot, FLORA_ASSET[floraKind])
+              .setOrigin(0.5, 1).setFlipX(!!(hash & 1)).setDepth(actorDepth(foot)).setAngle(-2);
+            // Keep the near stalks in front of feet even at equal actor depth.
+            const stalks = this.add.image(ears.x,foot,FLORA_ASSET[floraKind])
+              .setOrigin(0.5,1).setAngle(-2).setFlipX(ears.flipX).setCrop(0,26,32,14).setDepth(actorDepth(foot+16));
+            ears.setCrop(0,0,32,26).setDepth(actorDepth(foot-12));
+            visuals.push(ears,stalks);
+            const sway = this.tweens.add({targets: [ears, stalks], angle: 3, duration: 1450 + hash % 550,
+              ease: 'Sine.easeInOut', yoyo: true, repeat: -1, delay: hash % 800});
+            ears.once('destroy', () => sway.remove());
+          } else if (wildBerries(floraKind,tx,ty)) drawStamp(AssetKey.Berries, lx, ly, 0);
           else if (floraKind) {
             drawStamp(FLORA_ASSET[floraKind], lx, ly, 0);
           }

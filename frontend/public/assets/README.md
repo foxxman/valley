@@ -56,3 +56,5 @@ Generation: `generate-chunk/`.
 Оригинальные пиксельные предметы отдыха и интерьера (32×32, items/): straw-mat.png, sleeping-bag.png, campfire.png, chair.png, bed.png, soft-bed.png, royal-bed.png, window.png, stove.png, table.png, wardrobe.png, rug.png, nightstand.png, planter.png, painting.png.
 
 `vegetation/berries.png` — оригинальный пиксельный куст диких ягод 32×32, ключ berries. `vegetation/berry_bush.png` — тот же куст без плодов после сбора, ключ berry-bush.
+
+Пшеница. Оригинальные пиксельные текстуры почвы soil/tilled, стадий vegetation/wheat-{sown,sprout,heading,ripe}, стерни vegetation/stubble, диких колосьев vegetation/wild-wheat и остатка vegetation/wheat-cut. Колосья 32×40 закреплены за нижний край. Зерно и сноп — items/wheat-grain и items/wheat-sheaf. Инструменты для руки и рюкзака рисует visual/heldItems.ts.

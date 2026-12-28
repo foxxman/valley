@@ -196,7 +196,7 @@ func TestBerryRegrowth(t *testing.T) {
 		return err
 	}
 	ripen := func(when time.Duration, expected int) {
-		cells, err := mapstate.RipenBerries(ctx, w.pool, g, when)
+		cells, err := mapstate.RipenFlora(ctx, w.pool, g, when)
 		if err != nil || len(cells) != expected {
 			t.Fatalf("at %v: %v %v", when, cells, err)
 		}

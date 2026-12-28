@@ -66,13 +66,14 @@ type StrikeResult struct {
 }
 
 type Service struct {
-	Elapsed  func(string) time.Duration
-	Vitals   *vitals.Service
-	pool     txBeginner
-	cells    Cells
-	bags     Bags
-	games    Games
-	presence Presence
+	PersonalFields bool // Autonomous residents may only work their own plots.
+	Elapsed        func(string) time.Duration
+	Vitals         *vitals.Service
+	pool           txBeginner
+	cells          Cells
+	bags           Bags
+	games          Games
+	presence       Presence
 }
 
 func NewService(pool txBeginner, cells Cells, bags Bags, games Games, presence Presence) *Service {
@@ -110,6 +111,9 @@ func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int,
 		return Result{}, reserveErr
 	}
 	defer func() { finish(actionErr == nil) }()
+	if fieldAction(kind) {
+		return s.farm(ctx, gameID, playerID, x, y, kind)
+	}
 	if !mapstate.IsFlower(kind) && kind != "berries" {
 		return Result{}, ErrInvalidKind
 	}

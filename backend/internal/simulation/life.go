@@ -235,6 +235,9 @@ func (w *world) livePerson(h *wanderer, now, dt time.Duration) {
 	if v.Role == "resident" && w.build(h, now) {
 		return
 	}
+	if !h.sky.shelter() && w.farm(h, now) {
+		return
+	}
 	if h.sky.shelter() && !w.grid.has(at, covered) {
 		if path := refuge(h.pos, w.grid, true, true); len(path) > 0 {
 			h.setPath(path)

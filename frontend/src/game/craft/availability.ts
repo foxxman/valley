@@ -13,6 +13,10 @@ export function categoryOf(recipe: Recipe) {
     case 'torch':
     case 'chest':
       return 'Обустройство';
+    case 'wood-hoe':
+    case 'stone-hoe':
+    case 'stone-sickle':
+    case 'stone-shovel':
     case 'wood-axe':
     case 'wood-pickaxe':
     case 'stone-axe':

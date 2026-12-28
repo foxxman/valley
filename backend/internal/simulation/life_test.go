@@ -286,3 +286,99 @@ func TestHarvestClockRequiresLoadedSession(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestIndependentFarm(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err = db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var owner string
+	if err = pool.QueryRow(ctx, "insert into players(login,password_hash) values('test_'||substr(gen_random_uuid()::text,1,8),'test') returning id::text").Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM players WHERE id=$1", owner)
+	games := game.NewService(game.NewRepository(pool))
+	seed := int64(152)
+	g, err := games.Create(ctx, owner, "Пшеница", &seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Exec(ctx, "DELETE FROM games WHERE id=$1", g.ID)
+	hub := realtime.NewHub()
+	live := presence.New(hub, games)
+	needs := vitals.New(pool, realtime.NewRouter())
+	defer needs.Close()
+	repo := mapstate.NewRepository(pool)
+
+	changes := make(chan change, 4)
+	service := &People{pool, inventory.NewRepository(pool), games, live, needs, func(_ string, c mapstate.Cell, extra ...mapstate.Cell) { changes <- change{cell: c, extra: extra} }}
+	w := newWorld(g)
+	w.startPeople(ctx, service)
+	p := w.population
+	(<-p.finished)()
+	req := windowRequest{}
+	around(chunk{}, radius, func(c chunk) { req.missing = append(req.missing, c) })
+	result := loadWindow(ctx, repo, g, req)
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	w.grid = result.grid
+	h := &wanderer{id: "human:0:0", pos: tile{8, 8}.center(), rng: rand.New(rand.NewPCG(10, 20)), state: "idle"}
+	p.add(w, h)
+	(<-p.finished)()
+	v := h.mind
+	if v.uid == "" || len(v.bag.Slots) != 0 || v.bag.MainHand != "" {
+		t.Fatal("not empty")
+	}
+
+	defer p.close()
+	v.Role = "wanderer"
+	v.Offset = 0
+	var now time.Duration
+	for i := 0; i < 4000; i++ {
+		now += 100 * time.Millisecond
+		w.livePerson(h, now, 100*time.Millisecond)
+		if v.busy {
+			(<-p.finished)()
+		}
+		if len(changes) > 0 {
+			w.grid.apply(<-changes)
+		}
+		if v.Plot != nil && w.grid.crop(v.Plot.tile()) == "wheat-sown" {
+			break
+		}
+	}
+	if v.Plot == nil || w.grid.crop(v.Plot.tile()) != "wheat-sown" {
+		t.Fatal("no sowing", v.Task, v.bag)
+	}
+	now += 48 * time.Minute
+	w.ripen(now)
+	(<-p.finished)()
+	if len(changes) == 0 {
+		t.Fatal("no growth")
+	}
+	w.grid.apply(<-changes)
+	v.updated = now
+	for i := 0; i < 100 && v.count("wheat-sheaf") == 0; i++ {
+		now += 100 * time.Millisecond
+		w.livePerson(h, now, 100*time.Millisecond)
+		if v.busy {
+			(<-p.finished)()
+		}
+		if len(changes) > 0 {
+			w.grid.apply(<-changes)
+		}
+	}
+	if v.count("wheat-sheaf") != 1 || w.grid.crop(v.Plot.tile()) != "stubble" {
+		t.Fatal("no harvest", v.Task, v.bag)
+	}
+}

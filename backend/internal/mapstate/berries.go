@@ -24,26 +24,27 @@ func PickBerries(ctx context.Context, tx pgx.Tx, id string, x, y int, now time.D
 	return tag.RowsAffected() == 1, err
 }
 
-// RipenBerries commits a bounded batch under one map revision. The index covers
+// RipenFlora commits a bounded batch under one map revision. The index covers
 // unloaded chunks too. A failed transaction leaves deadlines in place for retry.
-func RipenBerries(ctx context.Context, pool *pgxpool.Pool, g game.Game, now time.Duration) ([]Cell, error) {
+func RipenFlora(ctx context.Context, pool *pgxpool.Pool, g game.Game, now time.Duration) ([]Cell, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(context.Background())
-	rows, err := tx.Query(ctx, `SELECT x,y,ripe_at_ms=0 FROM map_cells
+	rows, err := tx.Query(ctx, `SELECT x,y,ripe_at_ms,coalesce(value,'') FROM map_cells
  WHERE game_id=$1 AND ripe_at_ms <= $2 ORDER BY ripe_at_ms LIMIT 64 FOR UPDATE SKIP LOCKED`, g.ID, now.Milliseconds())
 	if err != nil {
 		return nil, err
 	}
 	type due struct {
-		x, y   int
-		legacy bool
+		x, y     int
+		deadline int64
+		value    string
 	}
 	batch, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
 		var d due
-		err := r.Scan(&d.x, &d.y, &d.legacy)
+		err := r.Scan(&d.x, &d.y, &d.deadline, &d.value)
 		return d, err
 	})
 	if err != nil || len(batch) == 0 {
@@ -52,7 +53,7 @@ func RipenBerries(ctx context.Context, pool *pgxpool.Pool, g game.Game, now time
 	var cells []Cell
 	updates := &pgx.Batch{}
 	for _, d := range batch {
-		if d.legacy {
+		if d.deadline == 0 {
 			base, err := worldgen.At(g.GeneratorVersion, g.WorldSeed, d.x, d.y)
 			if err != nil {
 				return nil, err
@@ -62,8 +63,8 @@ func RipenBerries(ctx context.Context, pool *pgxpool.Pool, g game.Game, now time
 				continue
 			}
 		}
-		updates.Queue("UPDATE map_cells SET value='grass-1',ripe_at_ms=NULL WHERE game_id=$1 AND x=$2 AND y=$3 AND layer='flora'", g.ID, d.x, d.y)
-		ripe := "grass-1"
+		ripe, next := advance(d.value, d.deadline, now.Milliseconds())
+		updates.Queue("UPDATE map_cells SET value=$4,ripe_at_ms=$5 WHERE game_id=$1 AND x=$2 AND y=$3 AND layer='flora'", g.ID, d.x, d.y, ripe, next)
 		cells = append(cells, Cell{X: d.x, Y: d.y, Layers: map[string]*string{LayerFlora: &ripe}})
 	}
 	if err := tx.SendBatch(ctx, updates).Close(); err != nil {

@@ -1,3 +1,4 @@
+import { addWildWheat } from './farm';
 import { blocksMovement, isDoor, isWall } from './features';
 import { contains, type Center } from '../map/window';
 import { supportsGenerator } from './version';
@@ -42,15 +43,7 @@ const tileByName: Record<string, TileType> = {
   [TileType.StoneShards]: TileType.StoneShards,
 };
 
-const floraByName: Record<string, FloraKind> = {
-  [FloraKind.Flower0]: FloraKind.Flower0,
-  [FloraKind.Flower1]: FloraKind.Flower1,
-  [FloraKind.Flower2]: FloraKind.Flower2,
-  [FloraKind.Flower3]: FloraKind.Flower3,
-  [FloraKind.Lily]: FloraKind.Lily,
-  [FloraKind.BerryBush]: FloraKind.BerryBush,
-  [FloraKind.Grass1]: FloraKind.Grass1,
-};
+const floraByName = new Map<string, FloraKind>(Object.values(FloraKind).map(value => [value, value]));
 
 function chunkKey(cx: number, cy: number): string {
   return `${cx},${cy}`;
@@ -306,6 +299,7 @@ export class ChunkWorld {
     }
 
     const terrain = generateChunkTerrain(this.seed, cx, cy, this.chunkSize, this.generatorVersion);
+    if (this.chunkSize === 16) addWildWheat(terrain, this.seed, cx, cy);
     const chunk: ChunkData = {
       cx,
       cy,
@@ -436,7 +430,7 @@ export class ChunkWorld {
           chunk.flora[index] = null;
           return;
         }
-        const kind = floraByName[value];
+        const kind = floraByName.get(value);
         if (kind) {
           chunk.flora[index] = kind;
         }
