@@ -56,16 +56,16 @@ export function VitalsHud({ v, act }: { v: Vitals; act: (kind: string) => void }
           </div>
           {resting !== 'sit' && resting !== 'sleep' && <div>Комфорт {v.rest.comfort}/100</div>}
           <button type="button" onClick={() => act('wake')}>
-            E · Встать
+            Встать
           </button>
         </>
       ) : (
         <div className="actions">
           <button type="button" onClick={() => act('sit')}>
-            C · Сесть
+            Сесть
           </button>
           <button type="button" onClick={() => act('sleep')}>
-            Z · Спать
+            Спать
           </button>
         </div>
       )}

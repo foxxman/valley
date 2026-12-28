@@ -1,19 +1,23 @@
 import { placementKey } from '../placement/rules';
 import { storageOpen } from '../storage/rules';
-import { isPlayPaused, settingsOpen } from './pause';
+import { guideOpen, isPlayPaused, settingsOpen } from './pause';
 
 // Phaser's JustDown clears on keyup. A short press may start and end
 // between frames. Open menus immediately and resolve world targets on update.
 export function worldKeys(
   registry: { get(key: string): unknown },
-  menus: { onToggleInventory(): void; onToggleCraft(): void },
+  menus: { onGuide?(): void; onToggleInventory(): void; onToggleCraft(): void },
 ) {
   let pending: 'use' | 'dismantle' | 'sit' | 'sleep' | 'bed' | 'talk' | undefined;
   function keydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || event.isComposing ||
         event.ctrlKey || event.metaKey || event.altKey) return;
-    if (registry.get('personOpen') || registry.get(settingsOpen) || registry.get(storageOpen) || registry.get(placementKey)) return;
-    if (!isPlayPaused(registry) && (event.code==='KeyB'||event.code==='KeyT')){
+    if (registry.get(guideOpen) || registry.get('personOpen') || registry.get(settingsOpen) || registry.get(storageOpen) || registry.get(placementKey)) return;
+    if (event.code === 'KeyJ' && !isPlayPaused(registry)) {
+      pending = undefined;
+      event.preventDefault();
+      menus.onGuide?.();
+    } else if (!isPlayPaused(registry) && (event.code==='KeyB'||event.code==='KeyT')){
       pending=event.code==='KeyB'?'bed':'talk';
     } else if (event.code === 'KeyI' || event.code === 'KeyF') {
       pending = undefined;

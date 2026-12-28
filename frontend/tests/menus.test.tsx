@@ -1,3 +1,4 @@
+import { Guide } from '../src/game/guide/Guide';
 import { readFileSync } from 'node:fs';
 import { GameSettings } from '../src/games/GameSettings';
 import { MemoryRouter, useNavigate, Routes, Route } from 'react-router-dom';
@@ -884,4 +885,41 @@ test('stow never sends a second request while equipment is pending', async t => 
   await act(async () => finish());
   await press('KeyQ');
   assert.deepEqual(calls, [-1, -1]);
+});
+
+test('guide stays readable during loading and errors, navigates recipes and branches history', async t => {
+  const { render, press, click } = mount(t);
+  // React DOM was imported before JSDOM and uses the legacy input event shim.
+  Object.assign(window.HTMLInputElement.prototype, {attachEvent: noop, detachEvent: noop});
+  let closed = 0;
+  const close = () => closed++;
+  await render(<Guide close={close} recipes={{status:'loading'}}/>);
+  assert.equal(document.activeElement?.tagName,'INPUT');
+  assert.match(document.body.textContent!, /Управление.*WASD.*Загрузка рецептов/s);
+  await render(<Guide close={close} recipes={{status:'error', message:'Нет связи'}}/>);
+  assert.match(document.body.textContent!, /Нет связи/);
+  await render(<Guide close={close} recipes={{status:'ready',recipes:[]}}/>);
+  assert.match(document.body.textContent!, /Список рецептов пуст/);
+  const part = (slug: string, name: string) => ({slug, name, quantity:7, iconKey:slug, maxStack:42});
+  const recipe = {slug:'chest',result:part('chest','Сундук'),ingredients:[part('wood','Древесина')]};
+  await render(<Guide close={close} recipes={{status:'ready',recipes:[recipe]}}/>);
+  await press('ArrowDown');
+  await press('Enter');
+  assert.equal(document.activeElement?.tagName,'ARTICLE');
+  await click('article button');
+  await press('ArrowLeft',{altKey:true});
+  assert.equal(document.querySelector('h3')?.textContent, 'Первые шаги');
+  await click('article button:nth-child(2)');
+  assert.ok(document.querySelector('button[aria-label="Вперёд"]:disabled'));
+  await act(async () => {
+    const select = document.querySelector('select')!;
+    select.value = 'Инвентарь';
+    select.dispatchEvent(new window.Event('change',{bubbles:true}));
+  });
+  await click('nav button:nth-child(3)');
+  assert.match(document.querySelector('article')!.textContent!, /42 шт.*Рецепт · 7 шт.*Древесина × 7/s);
+  await click('article button');
+  assert.match(document.querySelector('article')!.textContent!, /Используется для изготовленияСундук/);
+  await press('Escape');
+  assert.equal(closed,1);
 });

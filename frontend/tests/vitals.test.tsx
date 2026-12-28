@@ -28,7 +28,7 @@ test('rest HUD exposes cap, time, comfort and keyboard actions', () => {
   assert.equal(html.match(/<svg /g)?.length, 4);
   for (const name of ['Здоровье', 'Силы', 'Сытость', 'Усталость'])
     assert.ok(html.includes(`role="tooltip">${name}<`));
-  for (const text of ['50/55', '26 с', 'Комфорт 60/100', 'E · Встать']) assert.ok(html.includes(text));
+  for (const text of ['50/55', '26 с', 'Комфорт 60/100', 'Встать']) assert.ok(html.includes(text));
   assert.equal(pace(v, false, true), 0);
   const awake = { ...v, rest: { ...v.rest, kind: '' } };
   assert.equal(pace(awake, false, true), 1.6);
