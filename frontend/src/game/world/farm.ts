@@ -27,15 +27,9 @@ export function addWildWheat(c: ChunkTerrain, seed: number, cx: number, cy: numb
   }
 }
 
-export const farmHints: Record<string, string> = {
-  'wild-wheat': 'E — собрать дикое зерно',
-  till: 'E — вспахать землю',
-  sow: 'E — посеять зерно из рюкзака',
-  reap: 'E — сжать пшеницу',
-  'clear-stubble': 'E — убрать стерню',
-  restore: 'E — вернуть траву',
-  uproot: 'Удерживайте X — уничтожить посев',
-};
+export const farmActions = new Set([
+  'wild-wheat', 'till', 'sow', 'reap', 'clear-stubble', 'restore', 'uproot',
+]);
 
 export function farmTarget(x: number, y: number, flora: string | null, hand: string): ActionTarget | null {
   const action = ActionKind.Gather;

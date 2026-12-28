@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { worldKeys } from '../src/game/ui/worldKeys';
-import { movementMode, settingsOpen } from '../src/game/ui/pause';
+import { guideOpen, movementMode, settingsOpen } from '../src/game/ui/pause';
 import { placementKey } from '../src/game/placement/rules';
 import { storageOpen } from '../src/game/storage/rules';
 import { inventoryOpenKey } from '../src/game/inventory/open';
@@ -15,6 +15,7 @@ test('short taps survive keyup between frames and never carry over from menus', 
   const registry = { get: (key: string) => flags.has(key) };
   const opened: string[] = [];
   const keys = worldKeys(registry, {
+    onGuide: () => opened.push('guide'),
     onToggleInventory: () => opened.push('inventory'),
     onToggleCraft: () => opened.push('craft'),
   });
@@ -46,16 +47,24 @@ test('short taps survive keyup between frames and never carry over from menus', 
   tap('KeyF', { isComposing: true });
   assert.equal(keys.takeAction(), undefined);
 
-  for (const flag of ['personOpen', settingsOpen, placementKey, storageOpen, inventoryOpenKey, craftOpenKey]) {
+  tap('KeyJ', {ctrlKey:true});
+  tap('KeyJ', {repeat:true});
+  tap('KeyE');
+  const open = new window.KeyboardEvent('keydown', {code:'KeyJ', key:'о', cancelable:true});
+  window.dispatchEvent(open);
+  assert.equal(open.defaultPrevented, true);
+  assert.equal(keys.takeAction(), undefined);
+  for (const flag of [guideOpen, 'personOpen', settingsOpen, placementKey, storageOpen, inventoryOpenKey, craftOpenKey]) {
     flags.add(flag);
     assert.equal(movementMode(registry), flag === placementKey ? 'placing' : 'paused');
     tap('KeyE');
     tap('KeyX');
     tap('KeyZ');
     tap('KeyC');
+    tap('KeyJ');
     tap('KeyF');
     flags.delete(flag);
     assert.equal(keys.takeAction(), undefined);
   }
-  assert.deepEqual(opened, ['inventory', 'craft', 'craft']);
+  assert.deepEqual(opened, ['inventory', 'guide', 'craft', 'craft']);
 });

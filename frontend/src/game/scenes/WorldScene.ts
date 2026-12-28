@@ -1,4 +1,4 @@
-import { farmHints, farmTarget } from '../world/farm';
+import { farmActions, farmTarget } from '../world/farm';
 import { Atmosphere } from '../visual/Atmosphere';
 import { NpcManager } from '../npc/NpcManager';
 import { confirmActionPosition } from '../net/actionPosition';
@@ -28,7 +28,7 @@ import { openGameChannel, type GameChannel, type RemotePlayer } from '../net/cha
 import { Minimap, minimapChunkRadius, type MinimapMarker } from '../ui/Minimap';
 import { ChunkWorld } from '../world/chunkWorld';
 import { wildBerries, FLORA_ASSET } from '../world/flora';
-import { actionTarget, buildingName, dismantleTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
+import { actionTarget, dismantleTarget, ActionKind, type ActionTarget } from '../world/gatherTarget';
 import { resolveTerrainVisual } from '../world/terrainVisual';
 import { GLINT, grassKey, INNER_TIP, registerGround, ROCK_VARIANTS, rockKey, shardKey } from '../visual/ground';
 import { grassTone, variation, VARIANTS } from '../visual/variation';
@@ -280,29 +280,15 @@ export class WorldScene extends Phaser.Scene {
     this.durabilityBars = this.add.graphics().setDepth(12);
     this.paintDurability();
 
-    const help = this.add
-      .text(12, 12, '', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: '16px',
-        color: '#ffffff',
-        backgroundColor: '#00000088',
-        padding: { x: 8, y: 6 },
-      })
-      .setScrollFactor(0)
-      .setDepth(100);
-
     const resizeHelp = () => {
       this.dismantleHint?.setWordWrapWidth(Math.max(135,this.scale.width-210));
-      help.setText(this.scale.width < 510
-      ? 'WASD · Shift — бег\nE — действие\nI — инвентарь\nF — крафт'
-      : 'WASD / стрелки · Shift — бег\nE — собрать, добыть, использовать\nI — инвентарь\nF — крафт');
     };
     this.scale.on('resize', resizeHelp);
-    help.once('destroy', () => this.scale.off('resize', resizeHelp));
-    this.dismantleHint = this.add.text(12, 108, '', {
+    this.dismantleHint = this.add.text(12, 12, '', {
       fontFamily: '"Pixelify Sans", monospace', fontSize: '16px', color: '#ffe08a',
       backgroundColor: '#00000088', padding: {x: 8, y: 5},
     }).setScrollFactor(0).setDepth(100);
+    this.dismantleHint.once('destroy', () => this.scale.off('resize', resizeHelp));
     resizeHelp();
     this.minimap = new Minimap({ scene: this });
     this.events.once(Phaser.Scenes.Events.RENDER, () => session.onProgress?.(100));
@@ -368,10 +354,11 @@ export class WorldScene extends Phaser.Scene {
     const bed=use && ['bed','soft-bed','royal-bed'].includes(use.kind);
     const uproot = use?.kind === 'uproot' && !this.gatherBusy && tile ? use : null;
     const clearing = this.uprooting.update(time, this.uprootDown, uproot);
-    const hint = clearing ? 'Удаление посева · ' + Math.floor(clearing * 100) + '%' :
-      use && farmHints[use.kind] ? farmHints[use.kind] : human&&!use?'E — поговорить · '+human.person?.name : bed?'E — спать · B — доступ · X — разобрать':use?.kind==='berries'?'E — съесть ягоды':resting ? 'E — встать' : restSpot(use?.kind) ? 'E — отдыхать · X — разобрать' : use?.kind === 'torch' ? 'E — забрать факел' : loot ? 'E — забрать черепицу × ' + loot : dismantle ? 'X — разобрать ' + buildingName(dismantle.kind) : '';
-    const roofHint = progress ? 'Разбор крыши · ' + Math.floor(progress * 100) + '%' : 'Удерживайте R — снять крышу';
-    const hints = [hint, human && use && 'T — поговорить', count && roofHint + ' (+' + count + ' шт.)'].filter(Boolean);
+    const hints = [
+      clearing && 'Удаление посева · ' + Math.floor(clearing * 100) + '%',
+      progress && 'Разбор крыши · ' + Math.floor(progress * 100) + '% · Черепица × ' + count,
+      loot && 'Черепица × ' + loot,
+    ].filter(Boolean);
     this.dismantleHint?.setVisible(hints.length > 0).setText(hints.join('\n'));
     this.paintHighlight(loot ? use : dismantle ?? use);
     const action = this.shortcuts?.takeAction();
@@ -439,7 +426,7 @@ export class WorldScene extends Phaser.Scene {
   private async performAction(target: ActionTarget, dismantling: boolean): Promise<void> {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
     if (!session || !this.channel || !this.player || !this.world || isTextEntry(document.activeElement) || this.gatherBusy) return;
-    if (target.action === ActionKind.Strike || farmHints[target.kind]) this.player.pose.strike(this.player.facing);
+    if (target.action === ActionKind.Strike || farmActions.has(target.kind)) this.player.pose.strike(this.player.facing);
     this.gatherBusy = true;
     const refresh = () => {
       this.journal?.reconnect();
@@ -482,7 +469,7 @@ export class WorldScene extends Phaser.Scene {
       if (!this.alive) return;
       if (!result.ok) {
         if (result.code === 'unknown' || result.code === 'roof_changed') refresh();
-        if (farmHints[target.kind]) {
+        if (farmActions.has(target.kind)) {
           this.showNotice(result.code === 'missing_item' ? 'Нужно зерно пшеницы' :
             result.code === 'placement_blocked' ? 'Нужна свободная земля и чистые соседние клетки' : result.message, true);
         } else if (target.kind === 'berries' || target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
@@ -500,10 +487,10 @@ export class WorldScene extends Phaser.Scene {
         });
       }
       this.applyMapCells(result.data.cell, result.data.cells);
-      if (farmHints[target.kind]) {
+      if (farmActions.has(target.kind)) {
         const state = result.data.cell.layers.flora;
         if (state === 'wheat-ripe' || (target.kind === 'till' && !state) ||
-            (target.kind === 'clear-stubble' && state === 'stubble')) this.showNotice('Продолжайте · E');
+            (target.kind === 'clear-stubble' && state === 'stubble')) this.showNotice('Работа ещё не закончена');
         if (state === 'stubble') this.showNotice('Сноп пшеницы +1');
       }
       if (target.kind==='berries') this.showNotice('Ягоды · до +25 сытости');
@@ -560,7 +547,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!changed) return;
     this.game.events.emit(interactionMapChanged, this.world);
-    if (collapseVisible) this.showNotice('Крыша обрушилась · E — расчистить завал', true);
+    if (collapseVisible) this.showNotice('Крыша обрушилась · Разберите завал', true);
     if (structure) this.roofs?.invalidate();
     if (collision) this.player?.resolveOverlap();
     for (const {cx,cy} of dirty.values()) this.redrawChunk(cx, cy);

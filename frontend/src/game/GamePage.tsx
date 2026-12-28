@@ -8,7 +8,8 @@ import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../auth/session';
 import { findGame } from '../games/api';
-import { settingsOpen } from './ui/pause';
+import { Guide } from './guide/Guide';
+import { guideOpen, isPlayPaused, settingsOpen } from './ui/pause';
 import { GameSettings } from '../games/GameSettings';
 import type { Game } from '../games/types';
 import { useInventory } from './inventory/useInventory';
@@ -41,6 +42,13 @@ export function GamePage() {
   const navigate = useNavigate();
   const { player } = useSession();
   const hostRef = useRef<HTMLDivElement>(null);
+  const [reading, setReading] = useState(false);
+  function openGuide() {
+    const registry = gameRef.current?.registry;
+    if (!registry || isPlayPaused(registry)) return;
+    registry.set(guideOpen, true);
+    setReading(true);
+  }
   const [person,setPerson] = useState<Human>();
   const closePerson=()=>{gameRef.current?.registry.set('personOpen',false);setPerson(undefined)};
   const [vitals, setVitals] = useState<Vitals>();
@@ -207,11 +215,13 @@ export function GamePage() {
     setCraftOpen(false);
     setStorage(null);
     setPlacing(null);
+    setReading(false);
     setPerson(undefined);
     setVitals(undefined);
     setProgress(65);
     const world = mountGame(parent, {
       onProgress: setProgress,
+      onGuide: openGuide,
       onPerson:setPerson,
       onVitals: setVitals,
       gameId: game.id,
@@ -268,9 +278,14 @@ export function GamePage() {
       {person && <PersonCard npc={person} close={closePerson} invite={()=>{
         gameRef.current?.events.emit('offerHome',person.id);closePerson();
       }}/>}
-      {progress === 100 && !person && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
+      {progress === 100 && !reading && !person && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
         <VitalsHud v={vitals} act={kind => gameRef.current?.events.emit('restRequest',kind)} />}
-      <div className="corner-stack" inert={!!person || progress < 100 || !!storage || inventoryOpen || craftOpen || !!placing}>
+      {reading && <Guide recipes={recipes} close={() => {
+        gameRef.current?.registry.set(guideOpen, false);
+        setReading(false);
+      }} />}
+      <div className="corner-stack" inert={reading || !!person || progress < 100 || !!storage || inventoryOpen || craftOpen || !!placing}>
+        <button type="button" title="Полевой журнал (J)" aria-keyshortcuts="J" onClick={openGuide}>Журнал</button>
         <GameSettings game={game} onRenamed={setGame}
           onOpenChange={open => gameRef.current?.registry.set(settingsOpen, open)} />
         <button type="button" className="game-exit" onClick={() => navigate('/lobby')}>
