@@ -26,19 +26,26 @@ const knownCodes: Record<string, AuthErrorCode> = {
 };
 
 export function register(login: string, password: string): Promise<AuthResult<Player>> {
-  return sendJSON(path.register, { login, password });
+  return withSessionLock(() => sendJSON<Player>(path.register, { login, password }));
 }
 
 export function login(loginName: string, password: string): Promise<AuthResult<Player>> {
-  return sendJSON(path.login, { login: loginName, password });
+  return withSessionLock(() => sendJSON<Player>(path.login, { login: loginName, password }));
+}
+
+function withSessionLock<T>(action: () => Promise<T>): Promise<T> {
+  // Refresh tokens are single-use, including across same-origin tabs.
+  return globalThis.navigator?.locks
+    ? navigator.locks.request('valley-session', action)
+    : action();
 }
 
 export function refresh(): Promise<AuthResult<Player>> {
-  return sendJSON(path.refresh);
+  return withSessionLock(() => sendJSON<Player>(path.refresh));
 }
 
 export function logout(): Promise<AuthResult<void>> {
-  return sendJSON(path.logout);
+  return withSessionLock(() => sendJSON<void>(path.logout));
 }
 
 export function me(): Promise<AuthResult<Player>> {
@@ -72,6 +79,7 @@ async function sendJSON<T>(
   const response = await fetch(url, {
     method,
     credentials: 'include',
+    signal: AbortSignal.timeout(10_000),
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

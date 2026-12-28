@@ -14,12 +14,12 @@ const submitLabel: Record<Mode, string> = {
 
 export function AuthPage() {
   const navigate = useNavigate();
-  const { setPlayer } = useSession();
+  const { setPlayer, error: sessionError } = useSession();
   const [mode, setMode] = useState<Mode>('login');
   const [loginName, setLoginName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(sessionError);
   const [pending, setPending] = useState(false);
 
   function switchMode(next: Mode) {
@@ -37,10 +37,10 @@ export function AuthPage() {
 
     setPending(true);
     setError('');
-    const result =
-      mode === 'register'
-        ? await register(loginName, password)
-        : await login(loginName, password);
+    const result = await (mode === 'register'
+      ? register(loginName, password)
+      : login(loginName, password)
+    ).catch(() => ({ ok: false as const, message: 'Нет связи с сервером' }));
     setPending(false);
 
     if (!result.ok) {

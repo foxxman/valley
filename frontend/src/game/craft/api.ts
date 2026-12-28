@@ -1,3 +1,4 @@
+import { gameFetch } from '../../auth/gameSession';
 import type { Position } from '../map/position';
 import type { Inventory } from '../inventory/types';
 import { craftErrorMessage } from './messages';
@@ -43,7 +44,7 @@ export function craftRecipe(gameId: string, recipe: string, station?: Position):
 async function send<T>(url: string, init?: RequestInit): Promise<CraftResult<T>> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000), ...init });
+    response = await gameFetch(url, init);
   } catch {
     return { ok: false, status: 0, code: 'unknown', message: craftErrorMessage.unknown };
   }
