@@ -19,7 +19,16 @@ function tool(name: string, head: string[], gripX: number, stone: boolean) {
   return { name, rows, palette, gripX, gripY: 10, icon: 'data:image/svg+xml,' + encodeURIComponent(svg) };
 }
 
+const hoe = ['  oooooo ', '  oHHHMMo', '  obooDDo', '  obo oDo', '  obo  oo', '  obo    '];
 const tools = new Map([
+  ['wood-hoe', tool('Деревянная мотыга', hoe, 3, false)],
+  ['stone-hoe', tool('Каменная мотыга', hoe, 3, true)],
+  ['stone-sickle', tool('Каменный серп', [
+    '   ooooo ', '  oHHMMMo', ' oMo  oDo', ' oo   oDo', '    ooMo ', '   oMDo  ',
+  ], 4, true)],
+  ['stone-shovel', tool('Каменная лопата', [
+    '    o    ', '   oHo   ', '  oHHMo  ', ' oHHMMDo ', ' oHMMMDo ', '  ooDoo  ',
+  ], 4, true)],
   ['torch', tool('Факел', [
     '     F   ', '   FFY   ', '  FYYFF  ', '  FYWYF  ', '   YWY   ', '  oDDDo  ',
   ], 4, false)],

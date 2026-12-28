@@ -4,6 +4,8 @@ import { ASSET_URLS, AssetKey, buildingUrl } from '../assets';
 
 /** Known item icons. A missing key leaves the cell labeled with the item name. */
 const itemIcons: Record<string, string> = {
+  [AssetKey.WheatGrain]: ASSET_URLS[AssetKey.WheatGrain],
+  [AssetKey.WheatSheaf]: ASSET_URLS[AssetKey.WheatSheaf],
   [AssetKey.WoodPost]: ASSET_URLS[AssetKey.WoodPost],
   [AssetKey.RoofTile]: ASSET_URLS[AssetKey.RoofTile],
   'wood-bridge': buildingUrl('bridge/10'),

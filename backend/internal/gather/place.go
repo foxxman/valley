@@ -62,7 +62,7 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 	if kind == mapstate.RoofTile {
 		return s.placeRoof(ctx, gameID, playerID, x, y, slot, confirmedPlan)
 	}
-	base, err := worldgen.At(g.GeneratorVersion, g.WorldSeed, x, y)
+	base, err := worldgen.MeadowAt(g.GeneratorVersion, g.WorldSeed, x, y)
 	if err != nil {
 		return Result{}, err
 	}

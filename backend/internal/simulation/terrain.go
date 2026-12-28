@@ -35,9 +35,12 @@ const (
 	berries
 	floored
 	lit
+	vegetation
+	shards
 )
 
 type terrain struct {
+	fields   map[int]string
 	props    map[int]string
 	revision int64
 	cells    [size * size]flags
@@ -79,6 +82,8 @@ func surface(kind string) flags {
 	switch kind {
 	case "water":
 		return water
+	case "stone-shards":
+		return shards
 	case "stone":
 		return solid
 	}
@@ -93,7 +98,11 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 	}
 	f := &c.cells[index(t)]
 	if v, ok := cell.Layers[mapstate.LayerFlora]; ok {
-		*f &^= bloom | berries
+		*f &^= bloom | berries | vegetation
+		delete(c.fields, index(t))
+		if v != nil {
+			c.plant(index(t), *v)
+		}
 		if v != nil && mapstate.Berries(*v, t.x, t.y) {
 			*f |= berries
 		}
@@ -124,7 +133,7 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		}
 	}
 	if v, ok := cell.Layers[mapstate.LayerTerrain]; ok && v != nil {
-		*f &^= solid | water
+		*f &^= solid | water | shards
 		*f |= surface(*v)
 	}
 	for layer, bit := range map[string]flags{mapstate.LayerRoof: covered, mapstate.LayerRubble: buried} {
@@ -187,7 +196,7 @@ func loadWindow(ctx context.Context, store terrainStore, game game.Game, req win
 		if ctx.Err() != nil {
 			return windowResult{err: ctx.Err()}
 		}
-		base, err := worldgen.Chunk(game.GeneratorVersion, game.WorldSeed, p.x, p.y)
+		base, err := worldgen.Meadow(game.GeneratorVersion, game.WorldSeed, p.x, p.y)
 		if err != nil {
 			return windowResult{err: err}
 		}
@@ -197,6 +206,7 @@ func loadWindow(ctx context.Context, store terrainStore, game game.Game, req win
 				c.cells[i] |= tree
 			}
 			c.cells[i] |= surface(b.Terrain)
+			c.plant(i, b.Flora)
 			if mapstate.IsFlower(b.Flora) {
 				c.cells[i] |= bloom
 			}

@@ -40,7 +40,7 @@ func (w *world) site(t tile) bool {
 	for y := -3; y <= 3; y++ {
 		for x := -3; x <= 3; x++ {
 			c := t.plus(x, y)
-			if w.grid.prop(c) != "" || w.grid.has(c, covered) || w.grid.has(c, lit) || w.grid.has(c, floored) || w.grid.has(c, buried) {
+			if w.grid.crop(c) != "" || w.grid.prop(c) != "" || w.grid.has(c, covered) || w.grid.has(c, lit) || w.grid.has(c, floored) || w.grid.has(c, buried) {
 				return false
 			}
 			if x >= -2 && x <= 2 && y >= -2 && y <= 2 && (!w.grid.walkable(c) || w.grid.has(c, bloom) || w.grid.has(c, berries)) {

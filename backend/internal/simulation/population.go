@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"log/slog"
@@ -35,15 +36,15 @@ func coord(t tile) coordinate   { return coordinate{t.x, t.y} }
 func (c coordinate) tile() tile { return tile{c.X, c.Y} }
 
 type biography struct {
-	Name, Role, Task       string
-	Color, Offset          int
-	Pos                    point
-	Body                   vitals.State
-	Home, Bed, Destination *coordinate
-	Invited                bool
-	Rest                   vitals.Rest
-	Wake                   time.Duration
-	Facing                 string
+	Name, Role, Task             string
+	Color, Offset                int
+	Pos                          point
+	Body                         vitals.State
+	Plot, Home, Bed, Destination *coordinate
+	Invited                      bool
+	Rest                         vitals.Rest
+	Wake                         time.Duration
+	Facing                       string
 }
 
 type person struct {
@@ -52,6 +53,7 @@ type person struct {
 	bag                                         inventory.Inventory
 	busy                                        bool
 	think, updated, blocked, arrival, retrySeat time.Duration
+	farmRetry                                   time.Duration
 	reserved                                    *tile
 }
 type completion func()
@@ -232,7 +234,7 @@ func (w *world) ripen(now time.Duration) {
 	p.nextRipening = now + time.Second
 	g := w.game
 	p.tasks <- func(ctx context.Context) completion {
-		// The next new harvest is three days away. Empty worlds only need
+		// The shortest new crop deadline is four minutes away. Empty worlds only need
 		// an indexed check once per minute, not a transaction on every tick.
 		next := now + time.Minute
 		var due int64
@@ -246,10 +248,10 @@ func (w *world) ripen(now time.Duration) {
 		}
 		var cells []mapstate.Cell
 		if err == nil {
-			cells, err = mapstate.RipenBerries(ctx, p.Pool, g, now)
+			cells, err = mapstate.RipenFlora(ctx, p.Pool, g, now)
 		}
 		if err != nil {
-			slog.Warn("berry regrowth", "err", err)
+			slog.Warn("flora growth", "err", err)
 		} else if len(cells) > 0 {
 			p.Publish(g.ID, cells[0], cells[1:]...)
 		}
@@ -328,6 +330,7 @@ func (p *population) perform(h *wanderer, o order, now time.Duration) {
 	p.tasks <- func(ctx context.Context) completion {
 		svc := gather.NewService(p.Pool, mapstate.NewRepository(p.Pool), p.Bags, p.Games, fixedPosition{p.Presence, at})
 		var err error
+		svc.PersonalFields = true
 		svc.Elapsed = func(string) time.Duration { return now }
 		var result gather.Result
 		var cost, fatigue float64
@@ -377,6 +380,12 @@ func (p *population) perform(h *wanderer, o order, now time.Duration) {
 			v.think = now + 600*time.Millisecond
 			if err != nil {
 				v.think = now + 2*time.Second
+				if o.action == "gather" && o.kind != "berries" {
+					v.farmRetry = now + 15*time.Second
+					if errors.Is(err, gather.ErrBlocked) {
+						v.Plot = nil
+					}
+				}
 				v.Task = "Меняет план"
 				return
 			}

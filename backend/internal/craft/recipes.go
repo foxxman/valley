@@ -27,6 +27,9 @@ func tool(slug string, stone bool) Recipe {
 	if stone {
 		r.RequiredStation = Workbench
 		r.Ingredients = []Ingredient{{Slug: "wood", Quantity: 2}, {Slug: "stone", Quantity: 3}}
+		if slug == "stone-hoe" || slug == "stone-shovel" {
+			r.Ingredients[1].Quantity = 2
+		}
 	}
 	return r
 }
@@ -49,6 +52,7 @@ func Recipes() []Recipe {
 		},
 		{Slug: "torch", ResultSlug: "torch", ResultQuantity: 1, Ingredients: []Ingredient{{Slug: "wood", Quantity: 1}}},
 		tool("wood-axe", false), tool("wood-pickaxe", false),
+		tool("wood-hoe", false), tool("stone-hoe", true), tool("stone-sickle", true), tool("stone-shovel", true),
 		tool("stone-axe", true), tool("stone-pickaxe", true),
 		woodRecipe("wood-wall", 2, 1),
 		woodRecipe("wood-floor", 1, 2),
