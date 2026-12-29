@@ -4,7 +4,7 @@ import { ActionKind, type ActionTarget } from './gatherTarget';
 // Mirrors worldgen.Meadow. Keep a tile between patches across chunk boundaries.
 export function addWildWheat(c: ChunkTerrain, seed: number, cx: number, cy: number) {
   const h = (seed ^ Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663)) >>> 0;
-  if ((!cx && !cy) || h % 3 === 0) return;
+  if ((!cx && !cy) || h % 3 === 0 || h % 10 < 3) return;
   const free = (i: number) => c.tiles[i] === 'grass' && !c.trees[i] && !c.flora[i];
   for (let j = 0; j < 169; j++) {
     const n = (h % 169 + j * 37) % 169;

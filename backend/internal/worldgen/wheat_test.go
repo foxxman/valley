@@ -22,7 +22,7 @@ func TestMeadowParity(t *testing.T) {
 			}
 			found = append(found, i)
 		}
-		if len(found) > 4 || cx == -11 && !slices.Equal(found, []int{20, 36, 37}) || cx == 5 && !slices.Equal(found, []int{156, 157, 172, 173}) {
+		if (uint32(1)^uint32(cx)*73856093^19349663)%10 < 3 && len(found) != 0 || len(found) > 4 || cx == -11 && !slices.Equal(found, []int{20, 36, 37}) || cx == 5 && !slices.Equal(found, []int{156, 157, 172, 173}) {
 			t.Fatal(cx, found)
 		}
 	}

@@ -106,11 +106,18 @@ func (s *Service) actionCell(ctx context.Context, gameID, playerID string, x, y 
 // The cell is locked before the bag so two players cannot deadlock.
 // A full bag rolls the claim back and leaves the flower on the map.
 func (s *Service) Gather(ctx context.Context, gameID, playerID string, x, y int, kind string) (out Result, actionErr error) {
-	finish, reserveErr := s.Vitals.Begin(gameID, playerID, 0, 0)
+	cost, fatigue := ThreshCost(kind)
+	finish, reserveErr := s.Vitals.Begin(gameID, playerID, cost, fatigue)
 	if reserveErr != nil {
 		return Result{}, reserveErr
 	}
 	defer func() { finish(actionErr == nil) }()
+	switch kind {
+	case "hand-thresh":
+		return s.handThresh(ctx, gameID, playerID, x, y)
+	case "yard-load", "yard-hit", "yard-take", "yard-remove", "yard-cancel":
+		return s.workYard(ctx, gameID, playerID, x, y, kind)
+	}
 	if fieldAction(kind) {
 		return s.farm(ctx, gameID, playerID, x, y, kind)
 	}

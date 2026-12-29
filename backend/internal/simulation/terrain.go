@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"encoding/json"
 
 	"game/backend/internal/game"
 	"game/backend/internal/mapstate"
@@ -40,6 +41,7 @@ const (
 )
 
 type terrain struct {
+	batches  map[int]mapstate.Batch
 	fields   map[int]string
 	props    map[int]string
 	revision int64
@@ -97,6 +99,16 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 		return
 	}
 	f := &c.cells[index(t)]
+	if raw, ok := cell.Layers[mapstate.BatchLayer]; ok {
+		delete(c.batches, index(t))
+		var b mapstate.Batch
+		if raw != nil && json.Unmarshal([]byte(*raw), &b) == nil {
+			if c.batches == nil {
+				c.batches = map[int]mapstate.Batch{}
+			}
+			c.batches[index(t)] = b
+		}
+	}
 	if v, ok := cell.Layers[mapstate.LayerFlora]; ok {
 		*f &^= bloom | berries | vegetation
 		delete(c.fields, index(t))
@@ -164,7 +176,7 @@ func (g grid) patch(cell mapstate.Cell, rev int64) {
 				*f |= feature
 			}
 			switch *v {
-			case "wood-wall", "wood-wall-v", "wood-post", "wood-door", "wood-door-v", "chest", "workbench":
+			case mapstate.Stook, mapstate.Rack, mapstate.Bale, "wood-wall", "wood-wall-v", "wood-post", "wood-door", "wood-door-v", "chest", "workbench":
 				*f |= feature
 			}
 		}

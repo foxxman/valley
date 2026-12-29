@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"game/backend/internal/craft"
@@ -41,6 +42,7 @@ type biography struct {
 	Pos                          point
 	Body                         vitals.State
 	Plot, Home, Bed, Destination *coordinate
+	Dryer, Mill                  *coordinate
 	Invited                      bool
 	Rest                         vitals.Rest
 	Wake                         time.Duration
@@ -53,7 +55,8 @@ type person struct {
 	bag                                         inventory.Inventory
 	busy                                        bool
 	think, updated, blocked, arrival, retrySeat time.Duration
-	farmRetry                                   time.Duration
+	farmRetry, yardRetry, handDue               time.Duration
+	handAt                                      tile
 	reserved                                    *tile
 }
 type completion func()
@@ -359,6 +362,7 @@ func (p *population) perform(h *wanderer, o order, now time.Duration) {
 			result, err = svc.PlaceConfirmed(ctx, p.game, uid, x, y, slot, o.kind, o.plan)
 			cost = 1
 		case "gather":
+			cost, fatigue = gather.ThreshCost(o.kind)
 			result, err = svc.Gather(ctx, p.game, uid, x, y, o.kind)
 		default:
 			err = fmt.Errorf("unknown action %s", o.action)
@@ -380,7 +384,18 @@ func (p *population) perform(h *wanderer, o order, now time.Duration) {
 			v.think = now + 600*time.Millisecond
 			if err != nil {
 				v.think = now + 2*time.Second
-				if o.action == "gather" && o.kind != "berries" {
+				if o.action == "place" && (o.kind == "wheat-sheaf" || o.kind == mapstate.Rack || o.kind == mapstate.Thresher) || strings.HasPrefix(o.kind, "yard-") {
+					v.yardRetry = now + time.Minute
+					if strings.HasPrefix(o.kind, "yard-") {
+						v.farmRetry = now + 15*time.Second
+					}
+					if o.kind == "wheat-sheaf" || o.kind == mapstate.Rack {
+						v.Dryer = nil
+					}
+					if o.kind == mapstate.Thresher {
+						v.Mill = nil
+					}
+				} else if o.action == "gather" && o.kind != "berries" {
 					v.farmRetry = now + 15*time.Second
 					if errors.Is(err, gather.ErrBlocked) {
 						v.Plot = nil

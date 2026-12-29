@@ -1,3 +1,4 @@
+import { footprintSize } from '../world/yard';
 import { isEnter, modified, useDialogFocus } from '../ui/dialogFocus';
 import { RoofPreview, roofStatus } from '../roof/Preview';
 import { footprint } from '../map/footprint';
@@ -31,6 +32,8 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
   const dialog = useDialogFocus<HTMLDivElement>();
   const bridge: PlacementBridge = game.registry.get(placementBridge);
   const slug = slot.item.slug;
+  const area = footprintSize(slug);
+  const preview = slug === 'wheat-sheaf' ? '/assets/items/stook-fresh1.png' : itemIconUrl(slot.item.iconKey);
   const deck = slug === 'wood-bridge';
   const building = isBuildingItem(slug) || deck;
   const roof = slug === 'roof-tile';
@@ -54,7 +57,8 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
   const bridgePlan = span ? footprint(target, span) : undefined;
   const allowed = target.free && (!span || span.length <= available) && (!plan || (!plan.error && available >= plan.cells.length));
 
-  const hint = deck ? !span ? 'Между опорами до двух клеток · R — повернуть'
+  const hint = area && !target.free ? slug === 'threshing-floor' ? 'Нужен деревянный пол 2×2' : 'Освободите место на земле' :
+    slug === 'wheat-sheaf' ? 'Суслон · до 6 снопов · 8 минут' : deck ? !span ? 'Между опорами до двух клеток · R — повернуть'
     : available < span.length ? 'Не хватает секций моста'
     : 'Секций на пролёт — ' + span.length + ' · R — повернуть'
     : target.waterPost ? 'Опора моста · сверху нужна секция настила' : plan ? roofStatus(plan, available) : target.free
@@ -193,9 +197,14 @@ export function Placement({ game, gameId, slot, available = slot.quantity, close
             onClick={() => choose(i)}>
             {span?.filter(p => p.x === x && p.y === y).map(p =>
               <img key={p.frame} src={buildingUrl(p.frame)} alt="" />)}
-            {!deck && selected === i && free && <img className={target.waterPost ? '' : previewClass}
+            {area && target.free && x>=target.x && x<target.x+area.width && y>=target.y && y<target.y+area.height &&
+              <img style={{width:'100%',height:'100%',objectFit:'fill',objectPosition:'center',
+                clipPath:'inset(0)',backgroundImage:'url('+preview+')',
+                backgroundSize:area.width*100+'% '+area.height*100+'%',
+                backgroundPosition:(x-target.x)*100+'% '+(y-target.y)*100+'%'}} alt="" />}
+            {!area && !deck && selected === i && free && <img className={target.waterPost ? '' : previewClass}
               src={target.waterPost ? buildingUrl('bridge/32') : building ? buildingUrl(buildingFrame(kind, bridge.mask(x, y))) : itemIconUrl(slot.item.iconKey)} alt="" />}
-            {!free && i !== Math.floor(board.cells.length / 2) && '×'}
+            {!(area && target.free && x>=target.x && x<target.x+area.width && y>=target.y && y<target.y+area.height) && !free && i !== Math.floor(board.cells.length / 2) && '×'}
           </button>)}
       </div>
       <div className="placement-hud">

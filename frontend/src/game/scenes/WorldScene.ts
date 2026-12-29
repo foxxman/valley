@@ -1,3 +1,4 @@
+import { yardAction, yardFrames, yardFrame, yardStatus } from '../world/yard';
 import { farmActions, farmTarget } from '../world/farm';
 import { Atmosphere } from '../visual/Atmosphere';
 import { NpcManager } from '../npc/NpcManager';
@@ -45,6 +46,7 @@ type ChunkVisuals = Phaser.GameObjects.GameObject[];
 const DATA_KEEP_PADDING_CHUNKS = 1;
 const POSITION_INTERVAL_MS = 50;
 const visualLayers: Record<string, true> = {
+  batch: true,
   feature: true,
   floor: true,
   rubble: true,
@@ -89,6 +91,9 @@ export class WorldScene extends Phaser.Scene {
   private roofs: RoofLayer | null = null;
   private notice?: Phaser.GameObjects.Text;
   private gatherBusy = false;
+  private threshing?: {start:number; x:number; y:number; request:AbortController};
+  private readonly drying = new Map<Phaser.GameObjects.Image, {due:number; key:string}>();
+  private nextDryCheck = 0;
   private alive = true;
 
   constructor() {
@@ -99,6 +104,7 @@ export class WorldScene extends Phaser.Scene {
     const session = this.game.registry.get(playSessionKey) as PlaySession;
     this.load.on('progress', (value: number) => session.onProgress?.(65 + Math.floor(value * 30)));
     for (const key of [...buildingTextures, ...bridgeFrames, ...roofFrames]) this.load.image(key, buildingUrl(key));
+    for (const frame of yardFrames) this.load.image(frame, '/assets/items/'+frame+'.png');
     for (const [key, url] of Object.entries(ASSET_URLS)) {
       this.load.image(key, url);
     }
@@ -238,6 +244,8 @@ export class WorldScene extends Phaser.Scene {
     window.addEventListener('blur', release);
     window.addEventListener('keydown', onKey);
     const cleanup = () => {
+      this.threshing?.request.abort();
+      this.drying.clear();
       this.game.events.off('offerHome',offerHome);
       this.game.events.off('restRequest',restRequest);
       window.removeEventListener('keyup', keyUp);
@@ -353,15 +361,49 @@ export class WorldScene extends Phaser.Scene {
     const human=tile?this.npcs?.nearby(tile.x,tile.y,this.roofs):undefined;
     const bed=use && ['bed','soft-bed','royal-bed'].includes(use.kind);
     const uproot = use?.kind === 'uproot' && !this.gatherBusy && tile ? use : null;
-    const clearing = this.uprooting.update(time, this.uprootDown, uproot);
+
+    const tick = this.atmosphere?.worldTick ?? 0;
+    if (time >= this.nextDryCheck) {
+      this.nextDryCheck = time+500;
+      for (const [sprite, state] of this.drying) {
+        if (tick < state.due) continue;
+        sprite.setTexture(state.key);
+        this.drying.delete(sprite);
+      }
+    }
+    const batch = use?.kind.startsWith('yard-') ? this.world?.batchAt(use.x,use.y) : null;
+    const cancel = batch && use?.kind === 'yard-wait' && !this.gatherBusy ? use : null;
+    const clearing = this.uprooting.update(time, this.uprootDown, uproot ?? cancel, cancel?.kind);
+    const manual = this.threshing;
+    if (manual && (!tile || tile.x!==manual.x || tile.y!==manual.y)) manual.request.abort();
     const hints = [
-      clearing && 'Удаление посева · ' + Math.floor(clearing * 100) + '%',
+      batch && yardStatus(batch,tick),
+      manual && 'Ручной обмолот · '+Math.min(100,Math.floor((performance.now()-manual.start)/50))+'%',
+      clearing && (cancel ? 'Отмена сушки · ' : 'Удаление посева · ') + Math.floor(clearing * 100) + '%',
       progress && 'Разбор крыши · ' + Math.floor(progress * 100) + '% · Черепица × ' + count,
       loot && 'Черепица × ' + loot,
     ].filter(Boolean);
     this.dismantleHint?.setVisible(hints.length > 0).setText(hints.join('\n'));
     this.paintHighlight(loot ? use : dismantle ?? use);
     const action = this.shortcuts?.takeAction();
+    if (clearing === 1 && cancel) this.performAction({...cancel,kind:'yard-cancel'},true);
+    if (action === 'hand-thresh' && tile) {
+      if (!this.registry.get('hasDrySheaf')) {
+        this.showNotice('Для ручного обмолота нужен сухой сноп');
+        return;
+      }
+      this.performAction({...tile,kind:action,action:ActionKind.Gather},false);
+      return;
+    }
+    if (use && batch) {
+      if (action === 'collect' && batch.done) this.performAction({...use,kind:'yard-take'},false);
+      if (action === 'dismantle' && !batch.count && !batch.done) this.performAction({...use,kind:'yard-remove'},true);
+      if (action === 'use') {
+        if (use.kind === 'yard-idle') this.showNotice(batch.count ? 'Нужен молотильный цеп' : 'Тюк соломы');
+        else if (use.kind !== 'yard-wait') this.performAction(use,false);
+      }
+      if (action === 'collect' || action === 'dismantle' || action === 'use') return;
+    }
     if (clearing === 1 && uproot) this.performAction(uproot, true);
     if (resting) {
       if (action === 'use') this.channel?.rest('wake');
@@ -397,6 +439,10 @@ export class WorldScene extends Phaser.Scene {
         return {action: ActionKind.Strike, x, y, kind: 'torch'};
     }
     const x = cx + this.player.facing.x, y = cy + this.player.facing.y;
+    const batch = this.world.batchAt(x,y);
+    if (batch && !this.world.rubbleAt(x,y)) {
+      return {x,y,action:ActionKind.Gather,kind:yardAction(batch,this.atmosphere?.worldTick ?? 0,this.registry.get('mainHand'))};
+    }
     if (this.world.getTileAt(x,y) === TileType.Grass && !this.world.hasTreeAt(x,y) &&
         !this.world.featureAt(x,y) && !this.world.floorAt(x,y) && !this.world.rubbleAt(x,y)) {
       const farm = farmTarget(x,y,this.world.floraAt(x,y),this.registry.get('mainHand'));
@@ -426,7 +472,7 @@ export class WorldScene extends Phaser.Scene {
   private async performAction(target: ActionTarget, dismantling: boolean): Promise<void> {
     const session = this.game.registry.get(playSessionKey) as PlaySession | undefined;
     if (!session || !this.channel || !this.player || !this.world || isTextEntry(document.activeElement) || this.gatherBusy) return;
-    if (target.action === ActionKind.Strike || farmActions.has(target.kind)) this.player.pose.strike(this.player.facing);
+    if (target.action === ActionKind.Strike || target.kind === 'yard-hit' || farmActions.has(target.kind)) this.player.pose.strike(this.player.facing);
     this.gatherBusy = true;
     const refresh = () => {
       this.journal?.reconnect();
@@ -457,19 +503,27 @@ export class WorldScene extends Phaser.Scene {
         session.onOpenChest({x: target.x, y: target.y}, adjacent);
         return;
       }
+      if (target.kind==='hand-thresh') {
+        this.threshing = {start:performance.now(), x:target.x, y:target.y,request:new AbortController()};
+      }
       const body = {x: target.x, y: target.y, kind: target.kind};
       const sendAction = {
         [ActionKind.RemoveRoof]: () => removeRoof(session.gameId, target.x, target.y, target.roofPlan!),
         [ActionKind.Loot]: () => lootRubble(session.gameId, target.x, target.y),
         [ActionKind.Door]: () => toggleDoor(session.gameId, body),
-        [ActionKind.Gather]: () => gatherFlower(session.gameId, body),
+        [ActionKind.Gather]: () => gatherFlower(session.gameId, body, this.threshing?.request.signal),
         [ActionKind.Strike]: () => strikeTree(session.gameId, body),
       };
       const result = await sendAction[target.action]();
       if (!this.alive) return;
       if (!result.ok) {
         if (result.code === 'unknown' || result.code === 'roof_changed') refresh();
-        if (farmActions.has(target.kind)) {
+        if (target.kind.startsWith('yard-') || target.kind==='hand-thresh') {
+          const needsFresh = this.world.batchAt(target.x,target.y)?.kind==='drying-rack';
+          this.showNotice(this.threshing?.request.signal.aborted ? 'Обмолот прерван' :
+            result.code==='missing_item' ? needsFresh ? 'Нужны свежие снопы' : 'Нужны сухие снопы' :
+            result.code==='placement_blocked' ? 'Проверьте загрузку и завалы' : result.message,true);
+        } else if (farmActions.has(target.kind)) {
           this.showNotice(result.code === 'missing_item' ? 'Нужно зерно пшеницы' :
             result.code === 'placement_blocked' ? 'Нужна свободная земля и чистые соседние клетки' : result.message, true);
         } else if (target.kind === 'berries' || target.kind === 'torch' || dismantling || target.action === ActionKind.Loot || target.action === ActionKind.Door || result.code === 'unknown') {
@@ -486,7 +540,16 @@ export class WorldScene extends Phaser.Scene {
           slots: result.data.slots ?? [],
         });
       }
-      this.applyMapCells(result.data.cell, result.data.cells);
+      if (target.kind==='hand-thresh') this.showNotice('Зерно +3 · Солома +1');
+      else this.applyMapCells(result.data.cell, result.data.cells);
+      if (target.kind==='yard-hit') {
+        for (let i=0;i<9;i++) {
+          const straw = this.add.rectangle((target.x+.5)*this.tileSize,(target.y+.5)*this.tileSize,4,2,
+            i%2 ? 0xffde7a : 0xeaa338).setDepth(6);
+          this.tweens.add({targets:straw,x:straw.x+Phaser.Math.Between(-18,18), y:straw.y-Phaser.Math.Between(6,22),
+            angle:i*90,alpha:0,duration:420,onComplete:()=>straw.destroy()});
+        }
+      }
       if (farmActions.has(target.kind)) {
         const state = result.data.cell.layers.flora;
         if (state === 'wheat-ripe' || (target.kind === 'till' && !state) ||
@@ -504,6 +567,7 @@ export class WorldScene extends Phaser.Scene {
     } catch {
       if (this.alive) refresh();
     } finally {
+      this.threshing = undefined;
       this.gatherBusy = false;
     }
   }
@@ -742,7 +806,18 @@ export class WorldScene extends Phaser.Scene {
           drawStamp(bridgeFrame(bridgeMask(this.world, tx, ty), feature === 'bridge-post'), lx, ly, 0);
         } else if (floor === 'rug') drawStamp(floor,lx,ly,0);
         else if (floor) drawStamp(buildingFrame(floor, 0, hash), lx, ly, 0);
-        if (feature === 'window') {
+        const batch = feature && this.world.batchAt(tx,ty);
+        if (batch) {
+          if (tx===batch.x && ty===batch.y) {
+            const tick = this.atmosphere?.worldTick ?? 0;
+            const image = this.add.image(tx*this.tileSize,ty*this.tileSize,yardFrame(batch,tick)).setOrigin(0).setDepth(1);
+            visuals.push(image);
+            if (batch.due>tick) {
+              this.drying.set(image,{due:batch.due,key:yardFrame(batch,batch.due)});
+              image.once('destroy',()=>this.drying.delete(image));
+            }
+          }
+        } else if (feature === 'window') {
           drawStamp(feature,lx,ly,0);
         } else if (feature && (isWall(feature) || isDoor(feature))) {
           this.drawBuilding(visuals, this.world, tx, ty, feature, hash);
