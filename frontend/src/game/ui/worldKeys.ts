@@ -8,7 +8,7 @@ export function worldKeys(
   registry: { get(key: string): unknown },
   menus: { onGuide?(): void; onToggleInventory(): void; onToggleCraft(): void },
 ) {
-  let pending: 'use' | 'dismantle' | 'sit' | 'sleep' | 'bed' | 'talk' | undefined;
+  let pending: 'hand-thresh' | 'collect' | 'use' | 'dismantle' | 'sit' | 'sleep' | 'bed' | 'talk' | undefined;
   function keydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || event.isComposing ||
         event.ctrlKey || event.metaKey || event.altKey) return;
@@ -17,6 +17,8 @@ export function worldKeys(
       pending = undefined;
       event.preventDefault();
       menus.onGuide?.();
+    } else if (!isPlayPaused(registry) && (event.code === 'KeyH' || event.code === 'KeyG')) {
+      pending = event.code === 'KeyH' ? 'hand-thresh' : 'collect';
     } else if (!isPlayPaused(registry) && (event.code==='KeyB'||event.code==='KeyT')){
       pending=event.code==='KeyB'?'bed':'talk';
     } else if (event.code === 'KeyI' || event.code === 'KeyF') {

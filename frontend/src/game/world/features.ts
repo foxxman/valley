@@ -25,7 +25,7 @@ export function restSpot(kind?: string | null) {
 }
 
 export function isPlaceable(kind: string | null | undefined) {
-  return isFurnishing(kind) || kind === 'torch' || kind === 'wood-bridge' || kind === 'chest' || kind === 'workbench' || kind === 'wood-post' || kind === 'roof-tile' || isBuildingItem(kind);
+  return ['wheat-sheaf','drying-rack','threshing-floor','straw-bale'].includes(kind ?? '') || isFurnishing(kind) || kind === 'torch' || kind === 'wood-bridge' || kind === 'chest' || kind === 'workbench' || kind === 'wood-post' || kind === 'roof-tile' || isBuildingItem(kind);
 }
 
 export function isBuildingItem(kind: string | null | undefined) {
@@ -42,7 +42,7 @@ export function isDoor(kind: string | null | undefined) {
 }
 
 export function blocksMovement(kind: string | null | undefined) {
-  return (isFurnishing(kind) && kind !== 'rug') || kind === 'wood-post' || isWall(kind) || kind === 'wood-door' || kind === 'wood-door-v' ||
+  return kind === 'stook' || kind === 'drying-rack' || kind === 'straw-bale' || (isFurnishing(kind) && kind !== 'rug') || kind === 'wood-post' || isWall(kind) || kind === 'wood-door' || kind === 'wood-door-v' ||
     kind === 'chest' || kind === 'workbench';
 }
 

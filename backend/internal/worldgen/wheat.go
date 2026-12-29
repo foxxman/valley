@@ -5,7 +5,7 @@ package worldgen
 func Meadow(version int, seed int64, cx, cy int) ([ChunkSize * ChunkSize]Cell, error) {
 	cells, err := Chunk(version, seed, cx, cy)
 	h := uint32(seed) ^ uint32(cx)*73856093 ^ uint32(cy)*19349663
-	if err != nil || cx == 0 && cy == 0 || h%3 == 0 {
+	if err != nil || cx == 0 && cy == 0 || h%3 == 0 || h%10 < 3 {
 		return cells, err
 	}
 	for j := 0; j < 169; j++ {

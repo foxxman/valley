@@ -21,6 +21,9 @@ function tool(name: string, head: string[], gripX: number, stone: boolean) {
 
 const hoe = ['  oooooo ', '  oHHHMMo', '  obooDDo', '  obo oDo', '  obo  oo', '  obo    '];
 const tools = new Map([
+  ['flail', tool('Молотильный цеп', [
+    '  oooo   ', '  oHoMooo', '  obo oHo', '  obo oMo', '  obo oDo', '  obo ooo',
+  ], 3, false)],
   ['wood-hoe', tool('Деревянная мотыга', hoe, 3, false)],
   ['stone-hoe', tool('Каменная мотыга', hoe, 3, true)],
   ['stone-sickle', tool('Каменный серп', [

@@ -43,3 +43,24 @@ func TestRoofRecipes(t *testing.T) {
 		}
 	}
 }
+
+func TestFarmEquipmentAndStrawRoundTrip(t *testing.T) {
+	for kind, cost := range map[string]int{"drying-rack": 6, "flail": 4, "threshing-floor": 6} {
+		r, ok := Find(kind)
+		if !ok || r.RequiredStation != Workbench || r.ResultSlug != kind || r.ResultQuantity != 1 || len(r.Ingredients) != 1 || r.Ingredients[0] != (Ingredient{"wood", cost}) {
+			t.Fatal(kind, r)
+		}
+	}
+	for _, pair := range []struct {
+		recipe, input, output string
+		from, to              int
+	}{
+		{"straw-bale", "straw", "straw-bale", 10, 1},
+		{"unbundle-straw", "straw-bale", "straw", 1, 10},
+	} {
+		r, ok := Find(pair.recipe)
+		if !ok || r.RequiredStation != "" || r.ResultSlug != pair.output || r.ResultQuantity != pair.to || len(r.Ingredients) != 1 || r.Ingredients[0] != (Ingredient{pair.input, pair.from}) {
+			t.Fatal(pair.recipe, r)
+		}
+	}
+}

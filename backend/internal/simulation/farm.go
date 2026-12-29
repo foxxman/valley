@@ -41,10 +41,16 @@ func (g grid) arable(t tile) bool {
 	return true
 }
 
-// One personal plot and a finite reserve until sheaves have a food use.
+// Keep a four-grain seed reserve plus twelve free grains and six straw.
 func (w *world) farm(h *wanderer, now time.Duration) bool {
 	v := h.mind
-	if now < v.farmRetry || v.count("wheat-sheaf") >= 2 || v.Body.Food <= 55 {
+	if now < v.farmRetry || v.Body.Food <= 55 {
+		return false
+	}
+	if w.processHarvest(h, now) {
+		return true
+	}
+	if v.count("wheat-grain") >= 16 && v.count("straw") >= 6 {
 		return false
 	}
 	at := h.pos.tile()

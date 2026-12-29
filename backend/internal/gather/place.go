@@ -37,7 +37,7 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 	slug := strings.TrimSuffix(kind, "-v")
 	switch slug {
 	case mapstate.Bridge, "wood-wall", "wood-door", "wood-floor":
-	case "torch", "workbench", "chest", "wood-post", mapstate.RoofTile:
+	case "wheat-sheaf", mapstate.Rack, mapstate.Thresher, mapstate.Bale, "torch", "workbench", "chest", "wood-post", mapstate.RoofTile:
 		if slug != kind {
 			return Result{}, ErrInvalidKind
 		}
@@ -61,6 +61,10 @@ func (s *Service) PlaceConfirmed(ctx context.Context, gameID, playerID string, x
 	}
 	if kind == mapstate.RoofTile {
 		return s.placeRoof(ctx, gameID, playerID, x, y, slot, confirmedPlan)
+	}
+	switch kind {
+	case "wheat-sheaf", mapstate.Rack, mapstate.Thresher, mapstate.Bale:
+		return s.placeYard(ctx, g, playerID, x, y, slot, kind)
 	}
 	base, err := worldgen.MeadowAt(g.GeneratorVersion, g.WorldSeed, x, y)
 	if err != nil {

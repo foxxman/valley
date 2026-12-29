@@ -33,7 +33,9 @@ func TestIndividualNight(t *testing.T) {
 		}
 	}
 }
-func TestBuildAndResume(t *testing.T) {
+func TestBuildAndResume(t *testing.T)         { runBuilder(t, false) }
+func TestResidentBuildsFarmyard(t *testing.T) { runBuilder(t, true) }
+func runBuilder(t *testing.T, farmyard bool) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		t.Skip("DATABASE_URL")
@@ -117,6 +119,45 @@ func TestBuildAndResume(t *testing.T) {
 			t.Log(part, w.grid.prop(at), w.grid.has(at, floored))
 		}
 		t.Fatal("unfinished", v.bag.Slots)
+	}
+	if farmyard {
+		defer p.close()
+		_, err = pool.Exec(ctx, `INSERT INTO inventory_slots(game_id,player_id,slot_index,item_id,quantity)
+ SELECT $1,$2,19,id,2 FROM items WHERE slug='wheat-sheaf'`, g.ID, v.uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.bag, err = service.Bags.List(ctx, g.ID, v.uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = 24 * time.Minute
+		v.updated = now
+		v.Body.Food = 100
+		v.Body.Fatigue = 0
+		v.Body.Stamina = 100
+		for i := 0; i < 7800 && v.count("straw") < 4; i++ {
+			now += 100 * time.Millisecond
+			w.livePerson(h, now, time.Second/10)
+			if v.busy {
+				(<-p.finished)()
+			}
+			if len(changes) > 0 {
+				w.grid.apply(<-changes)
+			}
+			if d, ok := w.nextDoor(now); ok {
+				c, err := svc.ToggleDoor(ctx, g.ID, d.at.x, d.at.y, d.kind)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.grid.patch(c, c.Revision)
+			}
+		}
+		if v.count("straw") != 4 || v.count("wheat-grain") < 10 || v.Dryer == nil || v.Mill == nil ||
+			w.grid.prop(v.Dryer.tile()) != mapstate.Rack || w.grid.prop(v.Mill.tile()) != mapstate.Thresher {
+			t.Fatal("yard incomplete", v.Task, v.bag, v.Dryer, v.Mill, h.pos)
+		}
+		return
 	}
 	v.Body.Food = 30
 	for i := 0; i < 1000 && v.Body.Food < 50; i++ {
@@ -380,5 +421,24 @@ func TestIndependentFarm(t *testing.T) {
 	}
 	if v.count("wheat-sheaf") != 1 || w.grid.crop(v.Plot.tile()) != "stubble" {
 		t.Fatal("no harvest", v.Task, v.bag)
+	}
+
+	// The wanderer has no workshop. Dry outdoors, wait five active seconds,
+	// then replant without foraging for new seed.
+	for i := 0; i < 6500; i++ {
+		now += 100 * time.Millisecond
+		w.livePerson(h, now, 100*time.Millisecond)
+		if v.busy {
+			(<-p.finished)()
+		}
+		if len(changes) > 0 {
+			w.grid.apply(<-changes)
+		}
+		if v.count("straw") == 1 && v.Plot != nil && w.grid.crop(v.Plot.tile()) == "wheat-sown" {
+			break
+		}
+	}
+	if v.count("straw") != 1 || v.count("wheat-grain") < 2 || v.Plot == nil || w.grid.crop(v.Plot.tile()) != "wheat-sown" {
+		t.Fatal("no second sowing", v.Task, v.bag, v.Dryer)
 	}
 }

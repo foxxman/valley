@@ -39,6 +39,8 @@ export class Atmosphere {
     this.icon = scene.add.graphics().setDepth(201).setScrollFactor(0);
   }
 
+  get worldTick() { return Math.max(0,performance.now()+this.offset); }
+
   sync(tick:number, sky:Sky) {
     this.offset = tick - performance.now();
     this.sky = sky;

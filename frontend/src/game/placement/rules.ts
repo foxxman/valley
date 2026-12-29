@@ -1,3 +1,4 @@
+import { footprintSize } from '../world/yard';
 import { bridgeFrame, bridgeMask, bridgePlan } from '../world/bridge';
 import { isWall, isDoor, supportsDoor } from '../world/features';
 import type { ChunkWorld } from '../world/chunkWorld';
@@ -53,6 +54,24 @@ export function placementCells(world: ChunkWorld, player: Position, others: Posi
     const y = cy + Math.floor(i / side) - radius;
     if (!clearPlacementPath(world, cx, cy, x, y)) return {x, y, free: false};
     const feature = world.featureAt(x, y);
+    const area = footprintSize(kind);
+    if (area) {
+      for (let dy=0;dy<area.height;dy++) for (let dx=0;dx<area.width;dx++) {
+        const a=x+dx, b=y+dy, soil=world.getTileAt(a,b), plant=world.floraAt(a,b);
+        const base=world.floorAt(a,b);
+        if (Math.abs(a-cx)>radius || Math.abs(b-cy)>radius || !clearPlacementPath(world,cx,cy,a,b) ||
+            world.featureAt(a,b) || world.hasTreeAt(a,b) || world.rubbleAt(a,b) || world.torchAt(a,b) ||
+            (soil!==TileType.Grass && soil!==TileType.StoneShards) ||
+            (kind==='wheat-sheaf' && (base || soil!==TileType.Grass)) ||
+            (plant && plant!=='grass-1' && plant!=='berry-bush' && !(kind==='wheat-sheaf' && plant==='stubble')) ||
+            (kind==='threshing-floor' && base!=='wood-floor' && base!=='wood-floor-v') ||
+            (kind!=='threshing-floor' && players.some(p => Math.abs(p.x/size-a-.5)<=.8 && Math.abs(p.y/size-b-.5)<=.8))) {
+          return {x,y,free:false};
+        }
+      }
+      return {x,y,free:x!==cx || y!==cy};
+    }
+    if (floor && ['stook','straw-bale','threshing-floor','drying-rack'].includes(feature??'')) return {x,y,free:false};
     if (kind === 'roof-tile') {
       return {x, y, free: !isWall(feature) && !isDoor(feature) && !world.roofAt(x, y)};
     }

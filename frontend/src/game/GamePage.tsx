@@ -248,6 +248,8 @@ export function GamePage() {
   }, [game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn, mapRevision, replaceInventory, refreshInventory]);
 
   useEffect(() => {
+    gameRef.current?.registry.set('hasDrySheaf', inventory.status === 'ready' &&
+      inventory.inventory.slots.some(slot => slot.item.slug === 'dry-sheaf'));
     gameRef.current?.registry.set('mainHand', inventory.status === 'ready' ? inventory.inventory.mainHand ?? '' : '');
   }, [inventory, game?.id, game?.worldSeed, player?.id, player?.login, mapCells, spawn, mapRevision]);
 
