@@ -40,26 +40,6 @@
     inset 0 2px #ffffff50,
     inset 0 -2px #0003;
 }
-.vitals-hud .actions {
-  display: flex;
-  margin: 0;
-  gap: 6px;
-}
-.vitals-hud button {
-  background: var(--honey);
-  color: var(--ink);
-  border: 2px solid var(--ink);
-  box-shadow:
-    inset 0 2px #fff6,
-    inset 0 -3px #56201244;
-  font-weight: bold;
-  cursor: pointer;
-  flex: 1;
-  margin: 5px 0 2px;
-  min-width: 0;
-  padding: 3px;
-  font-size: 14px;
-}
 @media (max-width: 560px) {
   .vitals-hud {
     width: 178px;
@@ -71,10 +51,6 @@
   .vitals-meter {
     grid-template-columns: 20px 1fr auto;
     gap: 3px;
-  }
-  .vitals-hud button {
-    font-size: 12px;
-    padding: 2px 0;
   }
 }
 .stat-icon {
@@ -94,6 +70,18 @@
   color: #ffeac1;
   padding: 3px 7px;
 }
+.vitals-hud .stat-icon { position: static; }
+.vitals-hud .stat-icon [role='tooltip'] {
+  white-space: pre-line;
+  box-sizing: border-box;
+  max-width: 100%;
+  bottom: calc(100% + 8px);
+  left: auto;
+  right: 0;
+  border: 2px solid var(--wood);
+  pointer-events: none;
+}
+.stat-icon [role='tooltip'] span { display: block; }
 .stat-icon:is(:hover, :focus) [role='tooltip'] {
   display: block;
 }

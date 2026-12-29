@@ -222,15 +222,14 @@ export class WorldScene extends Phaser.Scene {
       onMap: (cell, cells) => this.applyMapCells(cell, cells),
     });
     const shortcuts = this.shortcuts = worldKeys(this.game.registry, session);
-    const restRequest = (kind:string) => {
-      if (isPlayPaused(this.registry) || this.gatherBusy || !this.player || !this.channel) return;
-      const {x,y} = this.player.sprite;
-      this.channel.move(x,y);
-      this.channel.rest(kind);
+    const wakeOnMove = (event: KeyboardEvent) => {
+      if (this.registry.get('vitals')?.rest.kind && !isTextEntry(document.activeElement)) {
+        shortcuts.wakeOnMove(event);
+      }
     };
     const offerHome=(id:string)=>this.channel?.housing('invite',id);
     this.game.events.on('offerHome',offerHome);
-    this.game.events.on('restRequest',restRequest);
+    window.addEventListener('keydown', wakeOnMove, true);
     const onKey = (event: KeyboardEvent) => {
       if (!isTextEntry(document.activeElement)) {
         if (event.code === 'KeyX' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
@@ -247,7 +246,7 @@ export class WorldScene extends Phaser.Scene {
       this.threshing?.request.abort();
       this.drying.clear();
       this.game.events.off('offerHome',offerHome);
-      this.game.events.off('restRequest',restRequest);
+      window.removeEventListener('keydown', wakeOnMove, true);
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', release);
       window.removeEventListener('keydown', onKey);
@@ -406,7 +405,7 @@ export class WorldScene extends Phaser.Scene {
     }
     if (clearing === 1 && uproot) this.performAction(uproot, true);
     if (resting) {
-      if (action === 'use') this.channel?.rest('wake');
+      if (action === 'use' || action === 'wake') this.channel?.rest('wake');
       return;
     }
     if (action==='bed'&&bed&&use){this.channel?.housing('toggle',undefined,use.x,use.y);return}
@@ -418,7 +417,11 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (action === 'sit' || action === 'sleep') {
-      this.game.events.emit('restRequest',action);
+      if (!this.gatherBusy && this.player && this.channel) {
+        const { x, y } = this.player.sprite;
+        this.channel.move(x, y);
+        this.channel.rest(action);
+      }
       return;
     }
     if (progress === 1 && tile && roofPlan) {

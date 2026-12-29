@@ -7,15 +7,17 @@ export function Meter({
   value,
   color,
   cap = 100,
+  details,
 }: {
   label: Stat;
   value: number;
   color: string;
   cap?: number;
+  details?: string;
 }) {
   return (
     <div className="vitals-meter">
-      <StatIcon label={label} color={color} />
+      <StatIcon label={label} color={color} details={details} />
       <span
         className="vitals-track"
         role="meter"
@@ -35,40 +37,27 @@ export function Meter({
   );
 }
 
-export function VitalsHud({ v, act }: { v: Vitals; act: (kind: string) => void }) {
-  const resting = v.rest.kind;
-  const sitting = ['sit', 'campfire', 'chair'].includes(resting);
+function restDetails(v: Vitals) {
+  const kind = v.rest.kind;
+  const lines: string[] = [];
+  if (kind) {
+    const state = ['sit', 'campfire', 'chair'].includes(kind) ? 'Отдых' : 'Сон';
+    lines.push(state + ' · ' + (v.seconds ? v.seconds + ' с' : 'Усталость на минимуме'));
+    if (kind !== 'sit' && kind !== 'sleep') lines.push(`Комфорт ${v.rest.comfort}/100`);
+  }
+  if (v.remaining > 0) {
+    lines.push(`Бодрость −${Math.round(v.bonus * 100)}% · ${Math.ceil(v.remaining / 60)} мин`);
+  }
+  return lines.join('\n');
+}
+
+export function VitalsHud({ v }: { v: Vitals }) {
   return (
     <section className="vitals-hud" aria-label="Состояние персонажа">
       <Meter label="Здоровье" color="#ef7162" value={v.health} />
       <Meter label="Силы" color="#8dcc64" value={v.stamina} cap={v.max} />
       <Meter label="Сытость" color="#ffc052" value={v.food} />
-      <Meter label="Усталость" color="#b8a0ff" value={v.fatigue} />
-      {v.remaining > 0 && (
-        <div>
-          Бодрость −{Math.round(v.bonus * 100)}% · {Math.ceil(v.remaining / 60)} мин
-        </div>
-      )}
-      {resting ? (
-        <>
-          <div>
-            {sitting ? 'Отдых' : 'Сон'} · {v.seconds ? v.seconds + ' с' : 'Усталость на минимуме'}
-          </div>
-          {resting !== 'sit' && resting !== 'sleep' && <div>Комфорт {v.rest.comfort}/100</div>}
-          <button type="button" onClick={() => act('wake')}>
-            Встать
-          </button>
-        </>
-      ) : (
-        <div className="actions">
-          <button type="button" onClick={() => act('sit')}>
-            Сесть
-          </button>
-          <button type="button" onClick={() => act('sleep')}>
-            Спать
-          </button>
-        </div>
-      )}
+      <Meter label="Усталость" color="#b8a0ff" value={v.fatigue} details={restDetails(v)} />
     </section>
   );
 }
