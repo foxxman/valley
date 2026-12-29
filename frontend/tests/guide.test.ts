@@ -20,7 +20,7 @@ test('search ranks Russian titles, synonyms, inflections, keyboard commands and 
   for (const [term,id] of Object.entries({
     ' КОСТЕР ': 'campfire', 'зайцы':'rabbit', 'дрова':'wood', 'как рубить дерево':'tree',
     'куда складывать':'chest', 'как сделать сундук':'chest', 'каменным топором':'stone-axe',
-    'хотбар':'hotbar', 'быстрый доступ':'hotbar', 'топар':'wood-axe', 'WASD':'controls', 'как плавать':'water',
+    'хотбар':'hotbar', 'быстрый доступ':'hotbar', 'топар':'wood-axe', 'WASD':'controls', 'меню игры':'controls', 'выход в лобби':'controls', 'как плавать':'water',
   })) assert.equal(search(term)[0]?.id, id, term);
   for (const term of ['   ', '???', 'несуществующий', 'сундук несуществующий']) assert.deepEqual(search(term), []);
 });

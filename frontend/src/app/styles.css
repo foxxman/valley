@@ -112,7 +112,7 @@ progress::-webkit-progress-value {
 .mode-switch, .categories, .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .mode-switch button, .categories button, .actions button { flex: auto; }
 
-:where(.panel, .corner-stack, .placement-hud) button:not(.inventory-cell, .craft-row),
+:where(.panel, .placement-hud) button:not(.inventory-cell, .craft-row),
 .storage-panel select {
   background: var(--honey);
   box-shadow: inset 0 3px #ffffff65, inset 0 -4px #56201244, 0 2px var(--ink);
@@ -132,7 +132,7 @@ button:enabled:active:not(.placement-grid button) { transform: translateY(2px); 
   text-shadow: 0 2px #234329;
 }
 .panel button.secondary { background: #efd097; }
-.panel button.danger, .corner-stack .game-exit { background: #ab4131; color: #fff7d9; }
+.panel button.danger { background: #ab4131; color: #fff7d9; }
 label, .dialog-form, .menu { display: flex; flex-direction: column; gap: 7px; }
 .dialog-form, .menu { gap: 12px; }
 input {
@@ -160,17 +160,9 @@ input:focus { border-color: var(--green); }
 .game-list li > div { width: 100%; }
 .game-list button { flex: 1; }
 .game-id { display: block; word-break: break-all; }
-.corner-stack, .settings-anchor {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.corner-stack { position: fixed; z-index: 3; left: 14px; bottom: 14px; }
-.panel.corner-panel {
-  width: min(390px, calc(100vw - 28px));
-  max-height: calc(100dvh - 148px);
-}
+.game-menu small { text-align: center; }
+.game-menu .menu button:focus-visible { filter: brightness(1.12); }
+.game-settings input { width: 100%; box-sizing: border-box; }
 
 .inventory-panel {
   width: min(440px, 100%);
@@ -478,18 +470,12 @@ input:focus { border-color: var(--green); }
   box-shadow: inset 0 -4px var(--green);
 }
 .hotbar img { max-width: 32px; max-height: 32px; }
-.game-page:has(.corner-panel) .quick-access { display: none; }
 @media (max-width: 839px) {
   .quick-access { width: min(390px, calc(100vw - 16px)); bottom: 8px; }
-  .game-page:has(.quick-access):not(:has(.corner-panel)) :is(.corner-stack, .vitals-hud) { bottom: 72px; }
+  .game-page:has(.quick-access) .vitals-hud { bottom: 72px; }
 }
 @media (max-width: 430px) {
   .hotbar { padding: 3px; gap: 1px; }
   .hotbar .inventory-cell { padding: 1px; border-width: 1px; }
-  .corner-stack:not(:has(.corner-panel)) { left: 7px; gap: 4px; }
-  .corner-stack:not(:has(.corner-panel)) button:not(.inventory-cell) { font-size: 14px; padding: 6px; }
 }
 .hotbar .inventory-cell:has(img)[aria-pressed=false] { background: #ffe1a3; }
-@media (max-width: 345px) {
-  .game-page:has(.quick-access):not(:has(.corner-panel)) .vitals-hud { bottom: 190px; }
-}
