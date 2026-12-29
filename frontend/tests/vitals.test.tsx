@@ -3,6 +3,7 @@ import { FloraKind, wildBerries } from '../src/game/world/flora';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VitalsHud } from '../src/game/ui/VitalsHud';
 import { readVitals, pace } from '../src/game/ui/vitals';
@@ -22,13 +23,13 @@ const snapshot = {
   rest: { kind: 'bed', x: 0, y: -1, comfort: 60 },
 };
 
-test('rest HUD exposes cap, time, comfort and keyboard actions', () => {
+test('rest HUD keeps the stamina cap and exposes rest details through the fatigue tooltip', () => {
   const v = readVitals(snapshot)!;
-  const html = renderToStaticMarkup(<VitalsHud v={v} act={() => {}} />);
+  const html = renderToStaticMarkup(<VitalsHud v={v} />);
   assert.equal(html.match(/<svg /g)?.length, 4);
   for (const name of ['Здоровье', 'Силы', 'Сытость', 'Усталость'])
     assert.ok(html.includes(`role="tooltip">${name}<`));
-  for (const text of ['50/55', '26 с', 'Комфорт 60/100', 'Встать']) assert.ok(html.includes(text));
+  for (const text of ['50/55', '26 с', 'Комфорт 60/100', 'Сон']) assert.ok(html.includes(text));
   assert.equal(pace(v, false, true), 0);
   const awake = { ...v, rest: { ...v.rest, kind: '' } };
   assert.equal(pace(awake, false, true), 1.6);
@@ -36,6 +37,22 @@ test('rest HUD exposes cap, time, comfort and keyboard actions', () => {
   assert.equal(pace({ ...awake, stamina: 0 }, true, true), 0.5);
   for (const input of [null, {}, { ...v, rest: null }, { ...v, food: -1 }, { ...v, stamina: NaN }])
     assert.equal(readVitals(input), undefined);
+});
+
+test('HUD contains only four meters and no buttons, even during sleep or a vigor bonus', () => {
+  for (const kind of ['', 'sit', 'sleep', 'chair', 'campfire', 'bed', 'soft-bed', 'royal-bed']) {
+    const v = { ...snapshot, rest: { ...snapshot.rest, kind }, seconds: 0, remaining: 61, bonus: 0.15 };
+    const html = renderToStaticMarkup(<VitalsHud v={v} />);
+    const hud = JSDOM.fragment(html).querySelector('.vitals-hud')!;
+    assert.equal(hud.children.length, 4);
+    assert.equal(hud.querySelectorAll('[role=meter]').length, 4);
+    assert.equal(hud.querySelector('button'), null);
+    const tooltip = hud.querySelector('[aria-label="Усталость"] [role=tooltip]')!.textContent!;
+    assert.match(tooltip, /Бодрость −15% · 2 мин/);
+    assert.equal(tooltip.includes('Усталость на минимуме'), !!kind);
+    assert.equal(tooltip.includes('Комфорт'), !['', 'sit', 'sleep'].includes(kind));
+    assert.equal(tooltip.includes('Отдых'), ['sit', 'campfire', 'chair'].includes(kind));
+  }
 });
 
 test('furnishings have images, collision rules and exposed interactions', () => {

@@ -2,16 +2,27 @@ import { placementKey } from '../placement/rules';
 import { storageOpen } from '../storage/rules';
 import { guideOpen, isPlayPaused, menuOpen } from './pause';
 
+const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+
+function ignored(event: KeyboardEvent) {
+  return event.defaultPrevented || event.repeat || event.isComposing ||
+    event.ctrlKey || event.metaKey || event.altKey;
+}
+
 // Phaser's JustDown clears on keyup. A short press may start and end
 // between frames. Open menus immediately and resolve world targets on update.
 export function worldKeys(
   registry: { get(key: string): unknown },
   menus: { onMenu?(): void; onGuide?(): void; onToggleInventory(): void; onToggleCraft(): void },
 ) {
-  let pending: 'hand-thresh' | 'collect' | 'use' | 'dismantle' | 'sit' | 'sleep' | 'bed' | 'talk' | undefined;
+  let pending: 'wake' | 'hand-thresh' | 'collect' | 'use' | 'dismantle' | 'sit' | 'sleep' | 'bed' | 'talk' | undefined;
+  // Observe before Phaser captures movement keys. Never consume the press:
+  // a held direction should start moving once the server confirms standing.
+  function wakeOnMove(event: KeyboardEvent) {
+    if (!ignored(event) && walkKeys.has(event.code) && !isPlayPaused(registry)) pending = 'wake';
+  }
   function keydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat || event.isComposing ||
-        event.ctrlKey || event.metaKey || event.altKey) return;
+    if (ignored(event)) return;
     if (registry.get(guideOpen) || registry.get('personOpen') || registry.get(menuOpen) || registry.get(storageOpen) || registry.get(placementKey)) return;
     if ((event.code === 'KeyJ' || event.code === 'Escape') && !isPlayPaused(registry)) {
       pending = undefined;
@@ -37,5 +48,5 @@ export function worldKeys(
     pending = undefined;
     return isPlayPaused(registry) ? undefined : action;
   }
-  return { keydown, takeAction };
+  return { keydown, wakeOnMove, takeAction };
 }

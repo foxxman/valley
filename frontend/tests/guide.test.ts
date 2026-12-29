@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { catalog, searchIndex } from '../src/game/guide/catalog';
-import { notes } from '../src/game/guide/notes';
+import { controls, notes } from '../src/game/guide/notes';
 import { furnishingNames } from '../src/game/world/features';
 
 test('every field guide link resolves without API data and all sections are reachable', () => {
@@ -50,4 +50,12 @@ test('harvest articles explain the two paths and collecting an unfinished batch'
   }
   assert.match(pages.get('flail')!.body,/5 зерна и 2 соломы/);
   assert.match(pages.get('threshing-floor')!.body,/G/);
+});
+
+test('guide documents rest hotkeys and both ways to stand up', () => {
+  const pages = catalog([]);
+  for (const id of ['rest', 'sleep']) assert.match(pages.get(id)!.body, /E, WASD или .*стрел/);
+  assert.match(pages.get('fatigue')!.body, /луну.*Tab/);
+  assert.match(new Map(controls.map(([key, text]) => [key, text])).get('WASD / стрелки')!, /Встать/);
+  assert.ok(controls.some(([key]) => key === 'C / Z'));
 });

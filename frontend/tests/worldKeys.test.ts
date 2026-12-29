@@ -76,3 +76,46 @@ test('short taps survive keyup between frames and never carry over from menus', 
   }
   assert.deepEqual(opened, ['inventory', 'guide', 'menu', 'craft', 'craft']);
 });
+
+test('walking wakes on a short press before Phaser captures the key, without consuming movement', t => {
+  const { window } = new JSDOM();
+  t.after(() => window.close());
+  const flags = new Set<string>();
+  const keys = worldKeys({ get: key => flags.has(key) }, {
+    onToggleInventory() {}, onToggleCraft() {},
+  });
+  window.addEventListener('keydown', keys.wakeOnMove, true);
+  window.addEventListener('keydown', event => {
+    assert.equal(event.defaultPrevented, false);
+    event.preventDefault();
+  });
+  function tap(code: string, options: KeyboardEventInit = {}) {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code, cancelable: true, ...options }));
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code }));
+  }
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+    tap(code);
+    assert.equal(keys.takeAction(), 'wake', code);
+    assert.equal(keys.takeAction(), undefined);
+    tap(code, { repeat: true });
+    assert.equal(keys.takeAction(), undefined);
+  }
+  tap('KeyW', { key: 'ц', shiftKey: true });
+  tap('KeyD');
+  assert.equal(keys.takeAction(), 'wake');
+  assert.equal(keys.takeAction(), undefined);
+  for (const flag of [guideOpen, 'personOpen', menuOpen, placementKey, storageOpen, inventoryOpenKey, craftOpenKey]) {
+    flags.add(flag);
+    tap('ArrowDown');
+    tap('KeyA');
+    flags.delete(flag);
+    assert.equal(keys.takeAction(), undefined, flag);
+  }
+  for (const options of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }])
+    tap('KeyS', options);
+  for (const code of ['ShiftLeft', 'Space', 'KeyQ', 'Digit1']) tap(code);
+  assert.equal(keys.takeAction(), undefined);
+  tap('KeyW');
+  flags.add(menuOpen);
+  assert.equal(keys.takeAction(), undefined);
+});

@@ -339,7 +339,7 @@ export function GamePage() {
         gameRef.current?.events.emit('offerHome',person.id);closePerson();
       }}/>}
       {progress === 100 && !overlay && !person && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
-        <VitalsHud v={vitals} act={kind => gameRef.current?.events.emit('restRequest',kind)} />}
+        <VitalsHud v={vitals} />}
       {overlay === guideOpen && <Guide recipes={recipes} close={resume} />}
       {overlay === menuOpen && <GameMenu game={game} recipes={recipes} onRenamed={setGame}
         resume={resume} exit={() => navigate('/lobby')} />}
