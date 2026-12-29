@@ -1,3 +1,4 @@
+import { readBatch } from './yard';
 import { addWildWheat } from './farm';
 import { blocksMovement, isDoor, isWall } from './features';
 import { contains, type Center } from '../map/window';
@@ -148,7 +149,7 @@ export class ChunkWorld {
     for (const key of new Set([...next.keys(), ...this.overrides.keys()])) {
       const before = this.overrides.get(key);
       const after = next.get(key);
-      if (['tree', 'terrain', 'flora', 'feature', 'floor', 'rubble'].every(k => before?.[k] === after?.[k])) continue;
+      if (['tree', 'terrain', 'flora', 'feature', 'floor', 'rubble', 'batch'].every(k => before?.[k] === after?.[k])) continue;
       const [x, y] = key.split(',').map(Number);
       for (const { cx, cy } of this.affectedChunks(x!, y!)) {
         const id = chunkKey(cx, cy);
@@ -228,6 +229,10 @@ export class ChunkWorld {
    * Feature and flora on a generated chunk. Does not create chunks: the tiles next to the
    * player are already loaded, and a distant read must not force generation.
    */
+  batchAt(x:number,y:number) {
+    return readBatch(this.overrides.get(x+','+y)?.batch);
+  }
+
   featureAt(tileX: number, tileY: number): string | null {
     return this.overrides.get(`${tileX},${tileY}`)?.feature ?? null;
   }

@@ -202,7 +202,11 @@ func (h *mapHandler) publishCells(gameID string, update mapstate.Cell, extra []m
 }
 
 func (h *mapHandler) publishResult(w http.ResponseWriter, gameID string, result gather.Result) {
-	cell, cells := h.publishCells(gameID, result.Cell, result.Cells, nil)
+	cell := toCellBody(result.Cell)
+	var cells []cellBody
+	if result.Cell.Revision != 0 || len(result.Cell.Layers) > 0 {
+		cell, cells = h.publishCells(gameID, result.Cell, result.Cells, nil)
+	}
 	bag := toInventoryBody(result.Inventory)
 	writeJSON(w, http.StatusOK, gatherBody{
 		MainHand:   bag.MainHand,

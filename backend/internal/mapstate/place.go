@@ -31,7 +31,7 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 		return false, err
 	}
 	defer rows.Close()
-	var feature, floor, torch, mount bool
+	var feature, floor, torch, mount, boards, yard bool
 	for rows.Next() {
 		var layer string
 		var value *string
@@ -39,6 +39,8 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 			return false, err
 		}
 		switch layer {
+		case BatchLayer:
+			yard = value != nil
 		case LayerTorch:
 			torch = value != nil
 		case LayerFeature:
@@ -46,6 +48,7 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 			feature = value != nil
 		case LayerFloor:
 			floor = value != nil
+			boards = floor && (*value == "wood-floor" || *value == "wood-floor-v")
 		case LayerRoof:
 			// A room may be reinforced, but a new partition would split a live roof.
 			if value != nil && boundary(kind) {
@@ -66,6 +69,12 @@ func PlaceFacing(ctx context.Context, tx pgx.Tx, gameID string, x, y int, kind s
 	}
 	if err := rows.Err(); err != nil {
 		return false, err
+	}
+	if yard || kind == Thresher && !boards || kind == Stook && (floor || base.Terrain != "grass") {
+		return false, nil
+	}
+	if kind == Stook && base.Flora == "stubble" {
+		base.Flora = ""
 	}
 	layer := PlacementLayer(kind)
 	occupied := (layer == LayerFloor && floor) || (layer == LayerFeature && feature)

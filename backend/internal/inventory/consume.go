@@ -77,3 +77,33 @@ func planConsumeStack(slots []Slot, selected int, slug string, quantity int) ([]
 	}
 	return next, remaining == 0
 }
+
+// TakeBatch uses the selected stack first, or the first matching stack for
+// a station command. Keep the bag lock through the map commit.
+func TakeBatch(ctx context.Context, tx pgx.Tx, id, uid, slug string, slot, limit int) (int, error) {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", id, uid); err != nil {
+		return 0, err
+	}
+	slots, err := listSlots(ctx, tx, id, uid, true)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, s := range slots {
+		if s.Item.Slug == slug {
+			total += s.Quantity
+			if slot < 0 {
+				slot = s.Index
+			}
+		}
+	}
+	n := min(total, limit)
+	if n < 1 {
+		return 0, nil
+	}
+	next, ok := planConsumeStack(slots, slot, slug, n)
+	if !ok {
+		return 0, nil
+	}
+	return n, applyExchange(ctx, tx, id, uid, slots, next)
+}

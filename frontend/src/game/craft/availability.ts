@@ -9,10 +9,13 @@ export function visibleRecipes(recipes: Recipe[], atWorkbench: boolean) {
 export function categoryOf(recipe: Recipe) {
   if (isFurnishing(recipe.result.slug)) return 'Обустройство';
   switch (recipe.result.slug) {
+    case 'drying-rack':
+    case 'threshing-floor':
     case 'workbench':
     case 'torch':
     case 'chest':
       return 'Обустройство';
+    case 'flail':
     case 'wood-hoe':
     case 'stone-hoe':
     case 'stone-sickle':

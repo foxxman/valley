@@ -35,3 +35,19 @@ test('recipes drive quantities, names, stacks, reverse links and searchable new 
   assert.ok(searchIndex(pages)('бревно').some(page => page.id === 'new'));
   assert.equal(catalog([]).get('wood')!.title,'Древесина');
 });
+
+test('harvest articles explain the two paths and collecting an unfinished batch', () => {
+  const pages = catalog([]);
+  const find = searchIndex(pages);
+  for (const [term,id] of [['сушилка','drying-rack'],['сушка в поле','stook'],
+    ['молотильный цеп','flail'],['обмолот руками','hand-thresh'],['развязать тюк','straw-bale'],
+    ['молотильная площадка','threshing-floor']]) {
+    assert.ok(find(term).some(p=>p.id===id),term);
+  }
+  for (const [a,b] of [['drying-rack','stook'],['flail','threshing-floor'],['straw','straw-bale'],['hand-thresh','dry-sheaf']]) {
+    assert.ok(pages.get(a)?.links.includes(b));
+    assert.ok(pages.get(b)?.links.includes(a));
+  }
+  assert.match(pages.get('flail')!.body,/5 зерна и 2 соломы/);
+  assert.match(pages.get('threshing-floor')!.body,/G/);
+});

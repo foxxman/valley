@@ -87,8 +87,10 @@ function cellAction(gameId: string, action: 'loot' | 'remove-roof', x: number, y
 export function gatherFlower(
   gameId: string,
   body: { x: number; y: number; kind: string },
+  signal?: AbortSignal,
 ): Promise<MapResult<Gathered>> {
   return send<Gathered>(`/api/games/${encodeURIComponent(gameId)}/actions/gather`, {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

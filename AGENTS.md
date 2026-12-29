@@ -40,6 +40,7 @@
 | Клавиши, полоска прочности, запекание чанка | `frontend/src/game/scenes/WorldScene.ts`. Это склейка сцены, не правила движения и не правила удара |
 | Ходьба, взгляд, коллизии | `frontend/src/game/entities/Player.ts` |
 | Чужой спрайт, в том числе в воде | `frontend/src/game/entities/RemoteAvatar.ts`, `frontend/src/game/entities/swim.ts` |
+| Земледелие, сушка, ток и личное хозяйство жителей | [FARMING.md](FARMING.md), [алгоритм ИИ](backend/SIMULATION.md#личное-земледелие), `backend/internal/gather/yard.go`, `frontend/src/game/world/yard.ts` |
 | Симуляция, зайцы и странники | `backend/SIMULATION.md`, `backend/internal/simulation/`, `frontend/src/game/npc/` |
 | Сутки, погода, луна, часы под мини-картой | [WEATHER.md](WEATHER.md#часы-и-синхронизация), `backend/internal/simulation/climate.go`, `frontend/src/game/visual/sky.ts`, `frontend/src/game/visual/Atmosphere.ts` |
 | Укрытия, туман, гроза и двери странников | [Поведение NPC](WEATHER.md#поведение-npc), `backend/internal/simulation/{wanderer,rabbit,doors,terrain}.go`, `backend/cmd/server/main.go` |
