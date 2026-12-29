@@ -1,3 +1,4 @@
+import { Hotbar, quickAction, useHotbar } from '../src/game/inventory/Hotbar';
 import { Guide } from '../src/game/guide/Guide';
 import { readFileSync } from 'node:fs';
 import { GameSettings } from '../src/games/GameSettings';
@@ -916,10 +917,86 @@ test('guide stays readable during loading and errors, navigates recipes and bran
     select.value = 'Инвентарь';
     select.dispatchEvent(new window.Event('change',{bubbles:true}));
   });
-  await click('nav button:nth-child(3)');
+  const chest = Array.from(document.querySelectorAll<HTMLButtonElement>('nav button'))
+    .find(button => button.textContent === 'Сундук');
+  assert.ok(chest);
+  await act(async () => chest.click());
   assert.match(document.querySelector('article')!.textContent!, /42 шт.*Рецепт · 7 шт.*Древесина × 7/s);
   await click('article button');
   assert.match(document.querySelector('article')!.textContent!, /Используется для изготовленияСундук/);
   await press('Escape');
   assert.equal(closed,1);
+});
+
+test('hotbar assigns references without changing the bag, moves and clears bindings, isolates saves', async t => {
+  const { render, press, click } = mount(t);
+  const data = { ...bag, bagVersion: 4, mainHand: 'torch' };
+  const original = structuredClone(data);
+  function Screen({ game = 'one', player = 'a' }) {
+    const hotbar = useHotbar(game, player);
+    return <InventoryModal view={{ status: 'ready', inventory: data }} hotbar={hotbar}
+      onClose={noop} onPlace={noop} />;
+  }
+  const names = () => Array.from(document.querySelectorAll('.hotbar button'), b => b.getAttribute('title'));
+  await render(<Screen />);
+  assert.deepEqual(names(), Array(10).fill('Пусто'));
+  assert.equal(document.querySelector('.hotbar')!.textContent, '');
+  await press('Digit1');
+  await press('ArrowRight');
+  await press('Digit0');
+  assert.equal(names()[0], 'wood');
+  assert.equal(names()[9], 'chest');
+  await press('Numpad2');
+  assert.equal(names()[9], 'Пусто');
+  assert.equal(names()[1], 'chest');
+  await press('Digit2');
+  assert.equal(names()[1], 'Пусто');
+  await press('ArrowUp');
+  await press('Digit3');
+  assert.equal(names()[2], 'Факел');
+  await press('ArrowDown');
+  await click('.hotbar button:last-child');
+  assert.equal(names()[9], 'chest');
+  await render(<Screen game="two" />);
+  assert.ok(names().every(n => n === 'Пусто'));
+  await render(<Screen player="b" />);
+  assert.ok(names().every(n => n === 'Пусто'));
+  await render(<Screen />);
+  assert.equal(names()[9], 'chest');
+  await click('.inventory-grid button:last-child');
+  await press('Digit0');
+  assert.equal(names()[9], 'Пусто');
+  assert.deepEqual(data, original);
+});
+
+test('hotbar resolves current stacks and the hand, never a replacement occupying the old slot', () => {
+  const torch = slot('torch', 9, 2);
+  const chest = slot('chest', 0);
+  const data = { ...bag, bagVersion: 8, slots: [chest, torch, slot('wood-axe', 11), slot('wood', 16)] };
+  assert.deepEqual(quickAction(data, 'torch'), {kind: 'equip', index: 9});
+  assert.deepEqual(quickAction(data, 'wood-axe'), {kind: 'equip', index: 11});
+  for (const mainHand of ['torch', 'wood-axe']) {
+    assert.deepEqual(quickAction({...data, mainHand, slots: []}, mainHand), {kind: 'equip', index: -1});
+  }
+  assert.deepEqual(quickAction(data, 'chest'), {kind: 'place', slot: chest});
+  assert.deepEqual(quickAction(data, 'wood'), {kind: 'inspect', index: 16});
+  assert.equal(quickAction(data, 'workbench'), undefined);
+  assert.equal(quickAction(data, ''), undefined);
+});
+
+test('hotbar handles physical digits, ignores input, modifiers and repeats and removes its listener', async t => {
+  const { render, press, key, click } = mount(t);
+  const calls: number[] = [];
+  Object.assign(window.HTMLInputElement.prototype, { attachEvent: noop, detachEvent: noop });
+  await render(<><input /><Hotbar slots={Array(10).fill('wood')} bag={{...bag, bagVersion: 1}}
+    activate={i => calls.push(i)} /></>);
+  for (const n of '1234567890') await key('Digit' + n);
+  await click('.hotbar button:last-child');
+  for (const option of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey', 'repeat', 'isComposing'])
+    await key('Digit2', { [option]: true });
+  document.querySelector('input')!.focus();
+  await press('Digit3');
+  await render(null);
+  await key('Digit4');
+  assert.deepEqual(calls, [0,1,2,3,4,5,6,7,8,9,9]);
 });

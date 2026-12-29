@@ -1,3 +1,4 @@
+import { Hotbar, quickAction, useHotbar } from './inventory/Hotbar';
 import { PersonCard } from './npc/PersonCard';
 import type { Human } from './npc/snapshot';
 import { VitalsHud } from './ui/VitalsHud';
@@ -69,6 +70,15 @@ export function GamePage() {
   const [station, setStation] = useState<Position>();
   const [craftOpen, setCraftOpen] = useState(false);
   const { inventory, replaceInventory, refreshInventory } = useInventory(game?.id, player?.id);
+  const hotbar = useHotbar(game?.id, player?.id);
+  const [initialIndex, setInitialIndex] = useState(0);
+  const [quickError, setQuickError] = useState('');
+  const equipping = useRef(false);
+  useEffect(() => {
+    if (!quickError) return;
+    const id = window.setTimeout(() => setQuickError(''), 3500);
+    return () => window.clearTimeout(id);
+  }, [quickError]);
   const [recipes, setRecipes] = useState<RecipeView>({ status: 'loading' });
   const [journal, setJournal] = useState<JournalState>({ gameId: '', status: 'loading' });
 
@@ -76,6 +86,7 @@ export function GamePage() {
     const next = !inventoryOpenRef.current;
     inventoryOpenRef.current = next;
     if (next) {
+      setInitialIndex(0);
       craftOpenRef.current = false;
       setCraftOpen(false);
       gameRef.current?.registry.set(craftOpenKey, false);
@@ -273,6 +284,48 @@ export function GamePage() {
     );
   }
 
+  const worldId = game.id;
+  async function changeHand(index: number, version: number) {
+    if (equipping.current) return;
+    equipping.current = true;
+    try {
+      const result = await equip(worldId, index, version);
+      if (result.ok) replaceInventory(result.data);
+      else {
+        void refreshInventory();
+        return result.message;
+      }
+    } finally {
+      equipping.current = false;
+    }
+  }
+
+  function place(slot: InventorySlot) {
+    const runtime = gameRef.current;
+    if (!runtime?.registry.get(placementBridge)) return;
+    runtime.registry.set(placementKey, true);
+    closeInventoryRef.current();
+    setPlacing(slot);
+  }
+
+  async function activate(index: number) {
+    const runtime = gameRef.current;
+    if (!runtime || isPlayPaused(runtime.registry) || equipping.current || inventory.status !== 'ready') return;
+    const bag = inventory.inventory;
+    const action = quickAction(bag, hotbar.slots[index]);
+    if (!action) return;
+    setQuickError('');
+    if (action.kind === 'equip') {
+      const message = await changeHand(action.index, bag.bagVersion);
+      if (message && runtime === gameRef.current) setQuickError(message);
+    } else if (action.kind === 'place') {
+      place(action.slot);
+    } else {
+      toggleInventoryRef.current();
+      setInitialIndex(action.index);
+    }
+  }
+
   return (
     <div className="game-page">
       {progress < 100 && <WorldLoading progress={progress} />}
@@ -301,22 +354,13 @@ export function GamePage() {
           gameRef.current?.registry.set(storageOpen, false);
           setStorage(null);
         }} />}
-      {inventoryOpen && <InventoryModal view={inventory}
-        onEquip={async (index, version) => {
-          const result = await equip(game.id, index, version);
-          if (result.ok) replaceInventory(result.data);
-          else {
-            void refreshInventory();
-            return result.message;
-          }
-        }} onClose={() => closeInventoryRef.current()}
-        onPlace={slot => {
-          const runtime = gameRef.current;
-          if (!runtime?.registry.get(placementBridge)) return;
-          runtime.registry.set(placementKey, true);
-          closeInventoryRef.current();
-          setPlacing(slot);
-        }} />}
+      {progress === 100 && !reading && !person && !placing && !inventoryOpen && !craftOpen && !storage &&
+        inventory.status === 'ready' && <div className="quick-access">
+          {quickError && <small role="alert">{quickError}</small>}
+          <Hotbar slots={hotbar.slots} bag={inventory.inventory} activate={activate} />
+        </div>}
+      {inventoryOpen && <InventoryModal view={inventory} hotbar={hotbar} initialIndex={initialIndex}
+        onEquip={changeHand} onClose={() => closeInventoryRef.current()} onPlace={place} />}
       {placing && gameRef.current && <Placement game={gameRef.current} gameId={game.id} slot={placing}
         available={inventory.status === 'ready' ? inventory.inventory.slots.reduce((n,s) =>
           n + (s.item.slug === placing.item.slug ? s.quantity : 0), 0) : placing.quantity}
