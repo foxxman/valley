@@ -1,3 +1,4 @@
+import { Hotbar, hotkey, type useHotbar } from './Hotbar';
 import { isEnter, modified, useDialogFocus } from '../ui/dialogFocus';
 import { useEffect, useRef, useState } from 'react';
 import { heldItem } from '../visual/heldItems';
@@ -13,18 +14,20 @@ export type InventoryView =
 
 type InventoryModalProps = {
   view: InventoryView;
+  hotbar?: ReturnType<typeof useHotbar>;
+  initialIndex?: number;
   onClose: () => void;
   onEquip?: (index: number, version: number) => Promise<string | undefined>;
   onPlace: (slot: InventorySlot) => void;
 };
 
-export function InventoryModal({ view, onClose, onPlace, onEquip }: InventoryModalProps) {
+export function InventoryModal({ view, hotbar, initialIndex = 0, onClose, onPlace, onEquip }: InventoryModalProps) {
   const dialog = useDialogFocus<HTMLElement>();
   const stow = useRef<HTMLButtonElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const changing = useRef(false);
   const inventory = view.status === 'ready' ? view.inventory : null;
-  const [selected, select] = useState(0);
+  const [selected, select] = useState(initialIndex);
   const [menu, showMenu] = useState(false);
   const occupied = new Map(inventory?.slots.map(slot => [slot.index, slot]));
   const current = occupied.get(selected);
@@ -60,7 +63,10 @@ export function InventoryModal({ view, onClose, onPlace, onEquip }: InventoryMod
       if (modified(event)) return;
       const code = event.code;
       const inHand = !!hand && document.activeElement === stow.current;
-      if (code === 'Escape') {
+      const index = hotkey(event);
+      if (index >= 0 && hotbar && inventory && !menu && !changing.current) {
+        hotbar.bind(index, inHand ? inventory.mainHand : current?.item.slug);
+      } else if (code === 'Escape') {
         if (menu) {
           showMenu(false);
           focusCell(selected);
@@ -139,6 +145,12 @@ export function InventoryModal({ view, onClose, onPlace, onEquip }: InventoryMod
             </div>}
           </div>
           {current?.item.description && <small>{current.item.description}</small>}
+          {hotbar && <>
+            <small>1–0 — назначить · повторно — снять</small>
+            <Hotbar assign slots={hotbar.slots} bag={inventory} activate={i => {
+              if (!busy && !menu) hotbar.bind(i, current?.item.slug);
+            }} />
+          </>}
           <small>Стрелки — выбор · Tab — кнопки · Esc — назад</small>
         </>}
         <button type="button" onClick={onClose}>Закрыть</button>
