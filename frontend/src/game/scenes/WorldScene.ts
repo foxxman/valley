@@ -18,7 +18,7 @@ import Phaser from 'phaser';
 import { ASSET_URLS, AssetKey, buildingTextures, buildingUrl } from '../assets';
 import { playSessionKey, type PlaySession } from '../config';
 import { worldKeys } from '../ui/worldKeys';
-import { isPlayPaused, settingsOpen } from '../ui/pause';
+import { isPlayPaused, menuOpen } from '../ui/pause';
 import { JournalWindow } from '../map/window';
 import { gatherFlower, lootRubble, removeRoof, strikeTree, loadMap, toggleDoor } from '../map/api';
 import type { MapCell } from '../map/types';
@@ -304,7 +304,7 @@ export class WorldScene extends Phaser.Scene {
 
   update(time: number, delta: number): void {
     if (this.npcDebugKey && Phaser.Input.Keyboard.JustDown(this.npcDebugKey) &&
-        !this.game.registry.get(settingsOpen) && !this.game.registry.get(storageOpen) &&
+        !this.game.registry.get(menuOpen) && !this.game.registry.get(storageOpen) &&
         !this.game.registry.get(placementKey) && !isTextEntry(document.activeElement)) this.npcs?.toggleDebug();
     if (this.player) this.player.pose.mainHand = this.game.registry.get('mainHand') ?? '';
     this.player?.update(delta);

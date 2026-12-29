@@ -70,7 +70,6 @@
 .guide-links { flex-wrap: wrap; gap: 9px; margin: 9px 0; }
 .guide-links button { padding: 4px 8px 6px; font-size: 16px; border-width: 2px; text-align: left; }
 .guide article p.guide-stat { margin-top: 10px; }
-.corner-stack:has(.corner-panel) > button[aria-keyshortcuts="J"] { display: none; }
 
 @media (max-width: 680px) {
   .panel.guide { padding: 17px; gap: 9px; max-height: calc(100dvh - 26px); }

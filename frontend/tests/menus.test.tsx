@@ -1,7 +1,7 @@
 import { Hotbar, quickAction, useHotbar } from '../src/game/inventory/Hotbar';
 import { Guide } from '../src/game/guide/Guide';
 import { readFileSync } from 'node:fs';
-import { GameSettings } from '../src/games/GameSettings';
+import { GameMenu } from '../src/game/ui/GameMenu';
 import { MemoryRouter, useNavigate, Routes, Route } from 'react-router-dom';
 import { SessionProvider } from '../src/auth/session';
 import { LobbyPage } from '../src/lobby/LobbyPage';
@@ -713,10 +713,8 @@ test('creating a world opens play immediately and returning to the lobby removes
   function Play() {
     const navigate = useNavigate();
     return (
-      <div id="playing">
-        <GameSettings game={game} onRenamed={noop} />
-        <button className="exit" onClick={() => navigate('/lobby')}>В лобби</button>
-      </div>
+      <GameMenu game={game} onRenamed={noop} recipes={{status:'loading'}}
+        resume={noop} exit={() => navigate('/lobby')} />
     );
   }
   install('fetch', async (url: string, init: RequestInit) => {
@@ -737,18 +735,22 @@ test('creating a world opens play immediately and returning to the lobby removes
   );
   await click('.menu button');
   await click('.dialog-form button[type=submit]');
-  assert.ok(document.querySelector('#playing'));
-  await click('.settings-anchor > button');
-  assert.equal(document.querySelector<HTMLInputElement>('.corner-panel input')?.value, game.name);
+  assert.ok(document.querySelector('.game-menu'));
+  assert.equal(document.activeElement?.textContent, 'Продолжить');
+  await press('ArrowDown');
+  await press('ArrowDown');
+  await press('Enter');
+  assert.equal(document.querySelector<HTMLInputElement>('.game-settings input')?.value, game.name);
   assert.equal(document.activeElement?.tagName, 'INPUT');
   await press('Tab', { shiftKey: true });
   assert.match(document.activeElement?.textContent ?? '', /Закрыть/);
   await press('Escape');
-  assert.equal(document.querySelector('.corner-panel'), null);
-  await click('.settings-anchor > button');
-  await click('.exit');
+  assert.equal(document.querySelector('.game-settings'), null);
+  assert.equal(document.activeElement?.textContent, 'Настройки игры');
+  await press('ArrowDown');
+  await press('Enter');
   assert.ok(document.querySelector('.menu'));
-  assert.equal(document.querySelectorAll('.settings-anchor').length, 0);
+  assert.equal(document.querySelector('.game-menu'), null);
   assert.doesNotMatch(document.body.textContent!, /Настройки игры/);
   await click('.menu button');
   await press('Escape');
@@ -756,22 +758,43 @@ test('creating a world opens play immediately and returning to the lobby removes
   assert.doesNotMatch(document.body.textContent!, /Настройки игры/);
 });
 
-test('game buttons keep keyboard focus without drawing a focus outline', async (t) => {
-  const { render, click } = mount(t);
-  await render(
-    <div className="corner-stack">
-      <style>{readFileSync('src/app/styles.css', 'utf8')}</style>
-      <div className="settings-anchor"><button>Настройки игры</button></div>
-      <button className="game-exit">В лобби</button>
-    </div>,
-  );
-  for (const selector of ['.settings-anchor button', '.game-exit']) {
-    const button = document.querySelector<HTMLButtonElement>(selector)!;
-    button.focus();
-    await click(selector);
-    assert.equal(document.activeElement, button);
-    assert.equal(window.getComputedStyle(button).outline, 'none');
-  }
+test('game menu wraps focus, restores it after reading and resumes only on explicit action', async t => {
+  const { render, press, click } = mount(t);
+  Object.assign(window.HTMLInputElement.prototype, { attachEvent: noop, detachEvent: noop });
+  const game = { id: 'a', name: 'Мир', owner: {id:'p',login:'fox'}, worldSeed: 1,
+    generatorVersion: 3, createdAt: '', updatedAt: '' };
+  let resumed = 0;
+  await render(<>
+    <style>{readFileSync('src/app/styles.css', 'utf8')}</style>
+    <GameMenu game={game} onRenamed={noop} recipes={{status:'loading'}}
+      resume={() => resumed++} exit={() => assert.fail('unexpected exit')} />
+  </>);
+  const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.game-menu button'));
+  assert.deepEqual(buttons().map(b => b.textContent), ['Продолжить', 'Журнал', 'Настройки игры', 'Выйти в лобби']);
+  assert.equal(document.activeElement, buttons()[0]);
+  await press('ArrowUp');
+  assert.equal(document.activeElement, buttons()[3]);
+  assert.equal(window.getComputedStyle(buttons()[3]).outline, 'none');
+  await press('ArrowDown');
+  assert.equal(document.activeElement, buttons()[0]);
+  await press('Tab');
+  await press('Enter');
+  assert.ok(document.querySelector('.guide'));
+  await press('Escape');
+  assert.equal(document.activeElement, buttons()[1]);
+  await press('KeyJ');
+  assert.ok(document.querySelector('.guide'));
+  await press('Escape');
+  await press('Escape', {repeat:true});
+  assert.equal(resumed, 0);
+  await press('Escape');
+  assert.equal(resumed, 1);
+  await click('.game-menu button');
+  assert.equal(resumed, 2);
+  await act(async () => {
+    document.querySelector('.modal-backdrop')!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles:true }));
+  });
+  assert.equal(resumed, 3);
 });
 
 test('Q stows any held item without placing the selected torch, even from an empty slot', async t => {
