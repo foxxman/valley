@@ -1,3 +1,4 @@
+import type { WireCommand } from '../trade/types';
 import { yardAction, yardFrames, yardFrame, yardStatus } from '../world/yard';
 import { farmActions, farmTarget } from '../world/farm';
 import { Atmosphere } from '../visual/Atmosphere';
@@ -73,6 +74,7 @@ export class WorldScene extends Phaser.Scene {
   private readonly remotes = new Map<string, RemoteAvatar>();
   private readonly treeLayer = new TreeLayer();
   private readonly chunkVisuals = new Map<string, ChunkVisuals>();
+  private talking = new Set<string>();
   private latestRemotes: RemotePlayer[] = [];
   private selfColor: number | null = null;
   private remotesDirty = false;
@@ -188,6 +190,25 @@ export class WorldScene extends Phaser.Scene {
     this.atmosphere = new Atmosphere(this, world, tileSize);
     this.npcs = new NpcManager(this, tileSize, world);
     this.channel = openGameChannel({
+      onTalking: ids=>{
+        this.talking=new Set(ids);
+        if(this.npcs)this.npcs.talking=this.talking;
+      },
+      onTrade: reply=>{
+        if('closed' in reply){
+          if(this.registry.get('personOpen'))session.onRefreshInventory();
+          this.registry.set('personOpen',false);
+          session.onPerson?.();
+          if(reply.message)this.showNotice(reply.message);
+          return;
+        }
+        if(!this.registry.get('personOpen')&&isPlayPaused(this.registry)){
+          this.channel?.housing('trade',reply.peer,0,0,{action:'cancel',id:reply.id,revision:reply.revision});
+          return;
+        }
+        this.registry.set('personOpen',true);
+        session.onPerson?.({...reply,npc:this.npcs?.human(reply.peer)});
+      },
       onHousing: msg=>this.showNotice(msg),
       onVitals: v => {
         if (!this.alive) return;
@@ -227,8 +248,8 @@ export class WorldScene extends Phaser.Scene {
         shortcuts.wakeOnMove(event);
       }
     };
-    const offerHome=(id:string)=>this.channel?.housing('invite',id);
-    this.game.events.on('offerHome',offerHome);
+    const tradeCommand=(id:string,c:WireCommand)=>this.channel?.housing(c.action==='invite'?'invite':'trade',id,0,0,c);
+    this.game.events.on('tradeCommand',tradeCommand);
     window.addEventListener('keydown', wakeOnMove, true);
     const onKey = (event: KeyboardEvent) => {
       if (!isTextEntry(document.activeElement)) {
@@ -245,7 +266,7 @@ export class WorldScene extends Phaser.Scene {
     const cleanup = () => {
       this.threshing?.request.abort();
       this.drying.clear();
-      this.game.events.off('offerHome',offerHome);
+      this.game.events.off('tradeCommand',tradeCommand);
       window.removeEventListener('keydown', wakeOnMove, true);
       window.removeEventListener('keyup', keyUp);
       window.removeEventListener('blur', release);
@@ -310,8 +331,8 @@ export class WorldScene extends Phaser.Scene {
     this.publishPosition(time);
     if (this.player) this.roofs?.update(this.player.sprite.x, this.player.sprite.y);
     this.syncRemotes();
-    for (const avatar of this.remotes.values()) {
-      avatar.update(delta);
+    for (const [id,avatar] of this.remotes) {
+      avatar.update(delta,this.talking.has(id));
       avatar.setVisible(!this.roofs?.hiddenAt(Math.floor(avatar.sprite.x / this.tileSize), Math.floor(avatar.sprite.y / this.tileSize)));
     }
     if (!this.player || !this.world) {
@@ -409,11 +430,20 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (action==='bed'&&bed&&use){this.channel?.housing('toggle',undefined,use.x,use.y);return}
-    if (human&&(action==='talk'||action==='use'&&!use)){
-      const session=this.registry.get(playSessionKey) as PlaySession;
-      this.registry.set('personOpen',true);
-      this.channel?.housing('talk',human.id);
-      session.onPerson?.(human);
+    if (tile && (action==='talk'||action==='use'&&!use&&human)){
+      let target=human?.id;
+      const dist=(x:number,y:number)=>Math.hypot(Math.floor(x/this.tileSize)-tile.x,Math.floor(y/this.tileSize)-tile.y);
+      let best=human?dist(human.x,human.y):2.01;
+      if(action==='talk')for(const remote of this.latestRemotes){
+        const d=dist(remote.x,remote.y);
+        if(d<=best&&d<=2&&!this.roofs?.hiddenAt(Math.floor(remote.x/this.tileSize),Math.floor(remote.y/this.tileSize))){
+          target=remote.playerId;
+          best=d;
+        }
+      }
+      if(!target)this.showNotice('Подойдите ближе');
+      else if(this.talking.has(target))this.showNotice('Собеседник занят');
+      else this.channel?.housing('talk',target);
       return;
     }
     if (action === 'sit' || action === 'sleep') {

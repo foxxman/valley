@@ -1023,3 +1023,56 @@ test('hotbar handles physical digits, ignores input, modifiers and repeats and r
   await key('Digit4');
   assert.deepEqual(calls, [0,1,2,3,4,5,6,7,8,9,9]);
 });
+
+import { TradeModal } from '../src/game/trade/TradeModal';
+const woodLine={Slug:'wood',Icon:'wood',Name:'Древесина',Count:4};
+const stoneLine={Slug:'stone',Icon:'stone',Name:'Камень',Count:6};
+const tradeView={id:'session',name:'Ива',peer:'npc',revision:1};
+test('barter invitations focus cancel, allow keyboard acceptance once, then Escape',async t=>{
+ const {render,press}=mount(t);
+ const actions:string[]=[];
+ await render(<TradeModal trade={{...tradeView,invitation:true}} send={c=>actions.push(c.action)}/>);
+ assert.ok(document.activeElement?.hasAttribute('data-entry'));
+ await press('Tab');await press('Enter');await press('Enter');await press('Escape');
+ assert.deepEqual(actions,['join','cancel']);
+});
+test('barter edits one side, removes zero and reviews a counter before settling',async t=>{
+ const {render,click}=mount(t);
+ const sent:unknown[]=[];
+ const view={...tradeView,stock:[woodLine],goods:[stoneLine],needs:[woodLine],give:[woodLine],take:[stoneLine],agrees:false,counter:[{...stoneLine,Count:2}]};
+ await render(<TradeModal trade={view} send={c=>sent.push(c)}/>);
+ assert.ok(document.querySelector('.barter .primary:disabled'));
+ assert.match(document.body.textContent!,/★ Древесина/);
+ await click('.barter-body > button');
+ assert.deepEqual(sent,[{action:'edit',give:{wood:4},take:{stone:2}}]);
+ await render(<TradeModal trade={{...view,agrees:true,take:view.counter}} send={c=>sent.push(c)}/>);
+ document.querySelectorAll('input')[1].value='0';
+ await click('.baskets section:nth-child(2) button');
+ assert.deepEqual(sent[1],{action:'edit',give:{wood:4},take:{}});
+ await render(<TradeModal trade={{...view,agrees:true,take:[]}} send={c=>sent.push(c)}/>);
+ assert.equal(document.querySelector('.primary')?.textContent,'Подарить');
+ await click('.primary');await click('.primary');
+ assert.deepEqual(sent.slice(2),[{action:'accept'}]);
+});
+
+test('conversation announcements are room scoped and clear both busy icons',t=>{
+ const {install}=mount(t);
+ let socket:any;
+ const outgoing:string[]=[];
+ install('WebSocket',class {
+ static OPEN=1;readyState=1;
+ constructor(){socket=this}
+ send(s:string){outgoing.push(s)}
+ close(){}
+ });
+ const busy:string[][]=[];
+ const channel=openGameChannel({gameId:'g',selfId:'me',x:1,y:1,onPresence:noop,onMap:noop,onSubscribed:noop,onChest:noop,onTalking:ids=>busy.push(ids)});
+ const deliver=(room:string,payload:string[])=>socket.onmessage({data:JSON.stringify({room,type:'talking',payload})});
+ deliver('game:other',['a','b']);
+ deliver('game:g',['a','human:2']);
+ deliver('game:g',[]);
+ assert.deepEqual(busy,[['a','human:2'],[]]);
+ channel.housing('trade','a',0,0,{action:'accept',revision:3,id:'talk'});
+ assert.deepEqual(JSON.parse(outgoing.at(-1)!).payload.command,{action:'accept',revision:3,id:'talk'});
+ channel.close();
+});

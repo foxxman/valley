@@ -65,7 +65,7 @@ class NpcView {
     }
   }
 
-  update(time: number, delta: number, roofs: RoofLayer | null, world: ChunkWorld) {
+  update(time: number, delta: number, roofs: RoofLayer | null, world: ChunkWorld,talking=false) {
     const { npc, sprite, tile } = this;
     // Finish at the last server position, never extrapolate past a missing packet.
     const moving = this.remaining > 0;
@@ -101,7 +101,7 @@ class NpcView {
           .setOrigin(0.5, 1);
         const seat = p.rest && !['sit', 'sleep', 'campfire'].includes(p.rest);
         const caption =
-          p.name + (p.rest ? ' · ' + p.task : p.food < 25 ? ' · Голод' : p.fatigue >= 75 ? ' · Устал' : '');
+          (talking?'💬 ':'')+p.name + (p.rest ? ' · ' + p.task : p.food < 25 ? ' · Голод' : p.fatigue >= 75 ? ' · Устал' : '');
         if (this.label.text !== caption) this.label.setText(caption);
         this.label
           .setVisible(visible)
@@ -132,6 +132,11 @@ class NpcView {
 }
 
 export class NpcManager {
+  talking = new Set<string>();
+  human(id:string){
+    const npc=this.views.get(id)?.npc;
+    return npc?.kind==='human'&&npc.person?npc:undefined;
+  }
   private readonly views = new Map<string, NpcView>();
   private debug?: { line: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text };
 
@@ -163,7 +168,7 @@ export class NpcManager {
     let distance = Infinity;
     for (const view of this.views.values()) {
       if (
-        !view.update(time, delta, roofs, this.world) ||
+        !view.update(time, delta, roofs, this.world,this.talking.has(view.npc.id)) ||
         !this.debug ||
         !this.scene.cameras.main.worldView.contains(view.x, view.y)
       )

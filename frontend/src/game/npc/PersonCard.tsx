@@ -3,7 +3,21 @@ import { useDialogFocus } from '../ui/dialogFocus';
 import { Meter } from '../ui/VitalsHud';
 import type { Human } from './snapshot';
 
-export function PersonCard({ npc, close, invite }: { npc: Human; close: () => void; invite: () => void }) {
+export function PersonCard({
+  npc,
+  close,
+  invite,
+  exchange,
+  wishes,
+  goods,
+}: {
+  exchange: () => void;
+  wishes: string;
+  goods: string;
+  npc: Human;
+  close: () => void;
+  invite: () => void;
+}) {
   const root = useDialogFocus<HTMLDivElement>();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -40,14 +54,16 @@ export function PersonCard({ npc, close, invite }: { npc: Human; close: () => vo
           <Meter label="Сытость" value={p.food} color="#ffc052" />
           <Meter label="Усталость" value={p.fatigue} color="#b8a0ff" />
         </div>
-        <span>
-          Древесина {p.wood} · Камень {p.stone}
-        </span>
+        <p>{wishes}</p>
+        <p>Предлагает · {goods}</p>
         <span>{p.hasHome ? 'Есть место для дома' : 'Без дома'}</span>
         {npc.behavior === 'wanderer' && (
           <small>Для заселения нужна ваша свободная кровать под крышей в радиусе 12 клеток.</small>
         )}
         <div className="actions">
+          <button type="button" className="primary" onClick={exchange}>
+            Обмен или подарок
+          </button>
           {npc.behavior === 'wanderer' && (
             <button type="button" onClick={invite}>
               Предложить жильё

@@ -1,3 +1,4 @@
+import type {Reply,WireCommand} from '../trade/types';
 import { canReconnect } from '../../auth/gameSession';
 import { readVitals, type Vitals, type RestPose } from '../ui/vitals';
 import { readSky, type Sky } from '../visual/sky';
@@ -32,6 +33,8 @@ type Incoming = {
 };
 
 type ChannelOptions = {
+  onTrade?:(reply:Reply)=>void;
+  onTalking?:(ids:string[])=>void;
   onHousing?: (msg:string)=>void;
   onVitals?: (v: Vitals) => void;
   gameId: string;
@@ -50,7 +53,7 @@ type ChannelOptions = {
 };
 
 export type GameChannel = {
-  housing: (kind:string,id?:string,x?:number,y?:number)=>void;
+  housing: (kind:string,id?:string,x?:number,y?:number,command?:WireCommand)=>void;
   rest: (kind:string,x?:number,y?:number) => void;
   syncPosition: (x: number, y: number) => Promise<boolean>;
   move: (x: number, y: number) => void;
@@ -69,7 +72,7 @@ function gameRoom(gameId: string): string {
   return `game:${gameId}`;
 }
 
-export function openGameChannel({ onHousing,onVitals, gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
+export function openGameChannel({ onTrade,onTalking,onHousing,onVitals, gameId, selfId, x, y, onStrike, onCorrection, onSky, onNpcs, onPresence, onMap, onMapInvalid, onSubscribed, onChest }: ChannelOptions): GameChannel {
   const room = gameRoom(gameId);
   const place = { x, y };
   const poses = new Map<string,RestPose>();
@@ -200,6 +203,8 @@ export function openGameChannel({ onHousing,onVitals, gameId, selfId, x, y, onSt
       if (message.room && message.room !== room) {
         return;
       }
+      if(message.type==='trade' && message.payload){onTrade?.(message.payload as Reply);return}
+      if(message.type==='talking'&&Array.isArray(message.payload)){onTalking?.(message.payload);return}
       if (message.type==='housing' && typeof message.payload==='string'){onHousing?.(message.payload);return}
       if (message.type === 'vitals') {
         const v = readVitals(message.payload);
@@ -264,6 +269,7 @@ export function openGameChannel({ onHousing,onVitals, gameId, selfId, x, y, onSt
       remotes.clear();
       poses.clear();
       onNpcs?.([]);
+      onTalking?.([]);onTrade?.({closed:true});
       selfColor = null;
       emit();
       if (closed || replaced) {
@@ -285,8 +291,8 @@ export function openGameChannel({ onHousing,onVitals, gameId, selfId, x, y, onSt
   connect();
 
   return {
-    housing(kind,id,x,y){
-      if (socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({type:'housing',room,payload:{kind,id,x,y}}));
+    housing(kind,id,x,y,command){
+      if (socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({type:'housing',room,payload:{kind,id,x,y,command}}));
     },
     rest(kind,x,y) {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:'rest', room, payload:{kind,x,y}}));

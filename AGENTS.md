@@ -41,6 +41,7 @@
 | Ходьба, взгляд, коллизии | `frontend/src/game/entities/Player.ts` |
 | Чужой спрайт, в том числе в воде | `frontend/src/game/entities/RemoteAvatar.ts`, `frontend/src/game/entities/swim.ts` |
 | Земледелие, сушка, ток и личное хозяйство жителей | [FARMING.md](FARMING.md), [алгоритм ИИ](backend/SIMULATION.md#личное-земледелие), `backend/internal/gather/yard.go`, `frontend/src/game/world/yard.ts` |
+| Разговоры, занятость, подарки, бартер и история сделок | [TRADE.md](TRADE.md), backend/internal/simulation/{conversation,barter}.go, backend/internal/inventory/barter.go, frontend/src/game/trade/ |
 | Симуляция, зайцы и странники | `backend/SIMULATION.md`, `backend/internal/simulation/`, `frontend/src/game/npc/` |
 | Сутки, погода, луна, часы под мини-картой | [WEATHER.md](WEATHER.md#часы-и-синхронизация), `backend/internal/simulation/climate.go`, `frontend/src/game/visual/sky.ts`, `frontend/src/game/visual/Atmosphere.ts` |
 | Укрытия, туман, гроза и двери странников | [Поведение NPC](WEATHER.md#поведение-npc), `backend/internal/simulation/{wanderer,rabbit,doors,terrain}.go`, `backend/cmd/server/main.go` |
@@ -63,7 +64,7 @@
 | Рецепты | `backend/internal/craft/recipes.go`. Хватит ли места после списания — `backend/internal/inventory/exchange.go` |
 | Журнал клеток | `backend/internal/mapstate/` |
 | Рюкзак и выдача предмета | `backend/internal/inventory/` |
-| Миграции `001`…`021` (019 часы, 020 мосты, 021 факелы) | `backend/internal/db/migrations/` |
+| Миграции `001`…`027` (019 часы, 020 мосты, 021 факелы) | `backend/internal/db/migrations/` |
 | Конфиг сервера | `backend/internal/config/config.go`, корневой `.env.example` |
 | Swagger | `GET /swagger/index.html`, спека в `backend/docs/` |
 | CI на PR и push в `main` | `.github/workflows/ci.yml`: `go vet`, `go test -race` с Postgres, `npm run build`, `npm test` |

@@ -1,6 +1,6 @@
 import { Hotbar, quickAction, useHotbar } from './inventory/Hotbar';
-import { PersonCard } from './npc/PersonCard';
-import type { Human } from './npc/snapshot';
+import { TradeModal } from './trade/TradeModal';
+import type { Trade } from './trade/types';
 import { VitalsHud } from './ui/VitalsHud';
 import type { Vitals } from './ui/vitals';
 import { Backdrop, WorldLoading } from '../app/Backdrop';
@@ -54,8 +54,7 @@ export function GamePage() {
     if (overlay) gameRef.current?.registry.set(overlay, false);
     setOverlay(null);
   }
-  const [person,setPerson] = useState<Human>();
-  const closePerson=()=>{gameRef.current?.registry.set('personOpen',false);setPerson(undefined)};
+  const [person,setPerson] = useState<Trade>();
   const [vitals, setVitals] = useState<Vitals>();
   const gameRef = useRef<Phaser.Game | null>(null);
   const inventoryOpenRef = useRef(false);
@@ -335,8 +334,8 @@ export function GamePage() {
     <div className="game-page">
       {progress < 100 && <WorldLoading progress={progress} />}
       <div ref={hostRef} className="game-host" />
-      {person && <PersonCard npc={person} close={closePerson} invite={()=>{
-        gameRef.current?.events.emit('offerHome',person.id);closePerson();
+      {person && <TradeModal key={person.id} trade={person} send={command=>{
+        gameRef.current?.events.emit('tradeCommand',person.peer,{...command,id:person.id,revision:person.revision});
       }}/>}
       {progress === 100 && !overlay && !person && vitals && !placing && !inventoryOpen && !craftOpen && !storage &&
         <VitalsHud v={vitals} />}
