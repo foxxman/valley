@@ -63,7 +63,7 @@ test('guide documents rest hotkeys and both ways to stand up', () => {
 test('barter explains exclusive conversations, gifts and confirmation', () => {
  const pages=catalog([]);
  const body=pages.get('barter')!.body;
- for(const term of ['💬','занят','двух жителей','T','Esc'])assert.ok(body.includes(term));
+ for(const term of ['облачко с тремя точками','занят','двух жителей','T','Esc'])assert.ok(body.includes(term));
  for(const term of ['подарка','0','Указать','готовность обоих'])assert.ok(pages.get('offer')!.body.includes(term));
  assert.ok(searchIndex(pages)('торговля').some(x=>x.id==='barter'));
 });
