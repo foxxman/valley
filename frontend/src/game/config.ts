@@ -8,7 +8,7 @@ export type PlaySession = {
   gameId: string;
   onMenu?: () => void;
   onGuide?: () => void;
-  onPerson?: (person:import('./npc/snapshot').Human)=>void;
+  onPerson?: (person?:import('./trade/types').Trade)=>void;
   onVitals?: (v:import('./ui/vitals').Vitals) => void;
   onProgress?: (percent: number) => void;
   worldSeed: number;

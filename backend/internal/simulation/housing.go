@@ -15,6 +15,7 @@ func (m *Manager) RegisterPeople(router *realtime.Router) {
 	router.Handle("housing", func(_ context.Context, c *realtime.Client, e realtime.Envelope) error {
 		var body struct {
 			Kind, ID string
+			Command  tradeCommand
 			X, Y     int
 		}
 		if json.Unmarshal(e.Payload, &body) != nil {
@@ -24,7 +25,7 @@ func (m *Manager) RegisterPeople(router *realtime.Router) {
 		defer m.mu.Unlock()
 		s := m.worlds[strings.ToLower(strings.TrimPrefix(e.Room, "game:"))]
 		if s != nil && s.players[c.PlayerID()].client == c && len(s.requests) < 16 {
-			s.requests = append(s.requests, interaction{c, body.Kind, body.ID, body.X, body.Y})
+			s.requests = append(s.requests, interaction{body.Command, c, body.Kind, body.ID, body.X, body.Y})
 		}
 		return nil
 	})
@@ -38,7 +39,15 @@ func (w *world) interact(r interaction, players map[string]observer, now time.Du
 		return
 	}
 	reply := func(msg string) { env, _ := realtime.NewEnvelope("housing", actor.room, msg); r.client.Send(env) }
+	if r.kind == "trade" && r.command.Action == "cancel" {
+		p.command(owner, r.command, now)
+		return
+	}
 	if len(p.tasks) > 70 {
+		if t := p.talks[owner]; t != nil && !t.settling {
+			p.end(t, "Мир занят. Повторите через секунду")
+			return
+		}
 		reply("Повторите через секунду")
 		return
 	}
@@ -73,16 +82,19 @@ func (w *world) interact(r interaction, players map[string]observer, now time.Du
 	}
 	h := p.people[r.id]
 	if r.kind == "talk" {
-		if h != nil && distance(pos.center(), h.pos.tile().center()) <= 2 {
-			v := h.mind
-			if !v.busy && v.Rest.Kind == "" && v.reserved == nil && !w.grid.swimming(h.pos.tile()) && !isNight(v, now) && now >= v.think {
-				h.path = nil
-				h.state = "idle"
-				v.Task = "Разговаривает"
-				v.think = now + 15*time.Second
-			}
-		}
+		w.startConversation(owner, r.id, players, now, reply)
 		return
+	}
+	if r.kind == "trade" {
+		p.command(owner, r.command, now)
+		return
+	}
+	if t := p.talks[owner]; t != nil || p.talks[r.id] != nil {
+		if r.kind != "invite" || t == nil || t.keys[1] != r.id || t.id != r.command.ID || t.settling || h == nil {
+			reply("Собеседник занят")
+			return
+		}
+		p.end(t, "")
 	}
 	if r.kind != "invite" || h == nil || h.mind.Role != "wanderer" || h.mind.busy || h.mind.uid == "" || distance(pos.center(), h.pos.tile().center()) > 2 {
 		reply("Подойдите к свободному страннику")

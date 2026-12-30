@@ -314,9 +314,12 @@ func (m *Manager) simulate(ctx context.Context, s *session, base time.Duration) 
 			if w.population != nil {
 				w.population.drain(now)
 				w.ripen(now)
+				w.checkTalks(players, now)
 				for _, req := range requests {
 					w.interact(req, players, now)
 				}
+				w.encounters(now)
+				w.announceTalks(players, now)
 			}
 			request := w.advance(now, players, edits, reset, ready)
 			if m.Vitals != nil {

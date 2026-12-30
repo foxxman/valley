@@ -24,10 +24,12 @@ export class RemoteAvatar {
   private readonly tileSize: number;
   private readonly world: ChunkWorld;
   readonly pose: AvatarPose;
+  private readonly login:string;
   private targetX: number;
   private targetY: number;
 
   constructor({ scene, x, y, login, tileSize, world }: RemoteAvatarOptions) {
+    this.login=login;
     this.tileSize = tileSize;
     this.world = world;
     this.targetX = x;
@@ -52,7 +54,9 @@ export class RemoteAvatar {
     this.targetY = y;
   }
 
-  update(deltaMs: number): void {
+  update(deltaMs: number,talking=false): void {
+    const name=talking?'💬 '+this.login:this.login;
+    if(this.label.text!==name)this.label.setText(name);
     const distance = Math.hypot(this.targetX - this.sprite.x, this.targetY - this.sprite.y);
     if (distance > this.tileSize * SNAP_DISTANCE_TILES) {
       this.sprite.setPosition(this.targetX, this.targetY);

@@ -111,6 +111,7 @@ func (w *world) harvest(h *wanderer, material string, now time.Duration) bool {
 	return true
 }
 func (w *world) build(h *wanderer, now time.Duration) bool {
+	h.mind.project = nil
 	v := h.mind
 	if v.Invited {
 		return false
@@ -160,6 +161,7 @@ func (w *world) build(h *wanderer, now time.Duration) bool {
 		if kind == "roof-tile" {
 			need = 9
 		}
+		v.project = offer{slug: need}
 		if v.count(slug) >= need {
 			v.Task = "Строит дом"
 			if mapstate.Furniture(kind) && kind != "window" {
@@ -181,6 +183,10 @@ func (w *world) build(h *wanderer, now time.Duration) bool {
 		recipe, ok := craft.Find(slug)
 		if !ok {
 			return false
+		}
+		v.project[slug] = max(1, v.project[slug])
+		for _, i := range recipe.Ingredients {
+			v.project[i.Slug] = i.Quantity
 		}
 		for _, i := range recipe.Ingredients {
 			if v.count(i.Slug) < i.Quantity {

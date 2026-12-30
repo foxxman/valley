@@ -479,3 +479,14 @@ input:focus { border-color: var(--green); }
   .hotbar .inventory-cell { padding: 1px; border-width: 1px; }
 }
 .hotbar .inventory-cell:has(img)[aria-pressed=false] { background: #ffe1a3; }
+
+.panel.barter { width: min(720px, 100%); }
+.baskets { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(242px,100%),1fr)); gap: 10px; }
+.baskets section { min-width: 0; background: #ffedbf; border: 3px solid var(--wood); padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.baskets select { margin-top: auto; width: 100%; padding: 6px; color: var(--ink); background: #fff4d5; border: 2px solid var(--wood); }
+.baskets form { display:flex; align-items:center; gap: 6px; }
+.baskets img { image-rendering: pixelated; }
+.baskets input { min-width: 0; flex:1; width: 4em; }
+.baskets button { padding: 6px 10px; }
+.barter-body { overflow-y: auto; display: grid; grid-auto-rows: max-content; gap: 12px; padding: 4px; }
+.barter h2, .barter .actions { flex-shrink: 0; }

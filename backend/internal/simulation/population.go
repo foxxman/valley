@@ -50,6 +50,8 @@ type biography struct {
 }
 
 type person struct {
+	project   offer
+	nextTrade time.Duration
 	biography
 	uid                                         string
 	bag                                         inventory.Inventory
@@ -62,8 +64,11 @@ type person struct {
 type completion func()
 type work func(context.Context) completion
 type population struct {
-	nextRipening time.Duration
-	ripening     bool
+	talks                 map[string]*conversation
+	nextMeeting, announce time.Duration
+	inviteAfter           map[string]time.Duration
+	nextRipening          time.Duration
+	ripening              bool
 	*People
 	game                     string
 	people                   map[string]*wanderer
@@ -413,6 +418,7 @@ func (p *population) perform(h *wanderer, o order, now time.Duration) {
 }
 
 type interaction struct {
+	command  tradeCommand
 	client   *realtime.Client
 	kind, id string
 	x, y     int

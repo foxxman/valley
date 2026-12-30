@@ -86,6 +86,11 @@ func planExchange(slots []Slot, costs []Cost, result Item, resultQty int) ([]Slo
 	if resultQty < 1 || result.MaxStack < 1 || result.ID == "" {
 		return nil, fmt.Errorf("exchange result %s", result.Slug)
 	}
+	return planBagChange(slots, costs, result, resultQty)
+}
+
+// A zero result is a withdrawal, including a one-way gift.
+func planBagChange(slots []Slot, costs []Cost, result Item, resultQty int) ([]Slot, error) {
 	next := make([]Slot, len(slots))
 	copy(next, slots)
 	sort.Slice(next, func(i, j int) bool { return next[i].Index < next[j].Index })
