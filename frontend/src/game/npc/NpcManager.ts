@@ -1,3 +1,4 @@
+import { Nameplate } from '../visual/nameplates';
 import type Phaser from 'phaser';
 import { AssetKey } from '../assets';
 import { swimStateAt } from '../entities/swim';
@@ -21,7 +22,7 @@ const facing = {
 class NpcView {
   private readonly sprite: Phaser.GameObjects.Image;
   private readonly rabbitShadow?: Phaser.GameObjects.Image;
-  private label?: Phaser.GameObjects.Text;
+  plate?: Nameplate;
   private readonly avatar?: AvatarPose;
   private remaining = 0;
   private distance = 0;
@@ -89,24 +90,14 @@ class NpcView {
         this.avatar.mainHand = p.hand;
         this.avatar.rest = p.rest ? { kind: p.rest, x: p.x, y: p.y } : undefined;
         sprite.setTint([0xffffff, 0xffcabc, 0xe9e4ff, 0xffedab, 0xc8efdb, 0xc6dbff][p.color % 6]!);
-        this.label ??= this.scene.add
-          .text(0, 0, '', {
-            fontFamily: '"Pixelify Sans",monospace',
-            fontSize: '12px',
-            color: '#fff3cf',
-            backgroundColor: '#221923cc',
-            padding: { x: 3, y: 1 },
-          })
-          .setDepth(10)
-          .setOrigin(0.5, 1);
+        this.plate ??= new Nameplate(this.scene, p.name);
         const seat = p.rest && !['sit', 'sleep', 'campfire'].includes(p.rest);
         const caption =
-          (talking?'💬 ':'')+p.name + (p.rest ? ' · ' + p.task : p.food < 25 ? ' · Голод' : p.fatigue >= 75 ? ' · Устал' : '');
-        if (this.label.text !== caption) this.label.setText(caption);
-        this.label
-          .setVisible(visible)
-          .setPosition(seat ? (p.x + 0.5) * tile : this.x, seat ? (p.y - 0.1) * tile : this.y - tile * 0.6);
-      }
+          p.name + (p.rest ? ' · ' + p.task : p.food < 25 ? ' · Голод' : p.fatigue >= 75 ? ' · Устал' : '');
+        if (this.plate.label.text !== caption) this.plate.label.setText(caption);
+        this.plate.setVisible(visible);
+        this.plate.update(seat ? (p.x + 0.5) * tile : this.x, seat ? (p.y - 0.1) * tile : this.y - tile * 0.6, talking);
+      } else this.plate?.setVisible(false);
       // Use the interpolated tile so the waterline moves in sync with the feet.
       this.avatar?.update(swimStateAt(world, this.x, this.y, tile), facing[npc.facing]);
       return visible;
@@ -125,7 +116,7 @@ class NpcView {
   }
 
   destroy() {
-    this.label?.destroy();
+    this.plate?.destroy();
     this.sprite.destroy();
     this.rabbitShadow?.destroy();
   }
@@ -163,12 +154,13 @@ export class NpcManager {
     }
   }
 
-  update(time: number, delta: number, roofs: RoofLayer | null, player: Point) {
+  update(time: number, delta: number, roofs: RoofLayer | null, player: Point, plates?: Nameplate[]) {
     let nearest: NpcView | undefined;
     let distance = Infinity;
     for (const view of this.views.values()) {
+      if (!view.update(time, delta, roofs, this.world, this.talking.has(view.npc.id))) continue;
+      if (view.plate?.label.visible) plates?.push(view.plate);
       if (
-        !view.update(time, delta, roofs, this.world,this.talking.has(view.npc.id)) ||
         !this.debug ||
         !this.scene.cameras.main.worldView.contains(view.x, view.y)
       )

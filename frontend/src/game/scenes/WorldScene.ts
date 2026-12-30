@@ -1,3 +1,4 @@
+import { layoutNames, type Nameplate } from '../visual/nameplates';
 import type { WireCommand } from '../trade/types';
 import { yardAction, yardFrames, yardFrame, yardStatus } from '../world/yard';
 import { farmActions, farmTarget } from '../world/farm';
@@ -331,16 +332,19 @@ export class WorldScene extends Phaser.Scene {
     this.publishPosition(time);
     if (this.player) this.roofs?.update(this.player.sprite.x, this.player.sprite.y);
     this.syncRemotes();
-    for (const [id,avatar] of this.remotes) {
-      avatar.update(delta,this.talking.has(id));
+    const plates: Nameplate[] = [];
+    for (const [id, avatar] of this.remotes) {
+      avatar.update(delta, this.talking.has(id));
       avatar.setVisible(!this.roofs?.hiddenAt(Math.floor(avatar.sprite.x / this.tileSize), Math.floor(avatar.sprite.y / this.tileSize)));
+      if (avatar.sprite.visible) plates.push(avatar.plate);
     }
     if (!this.player || !this.world) {
       return;
     }
 
     this.atmosphere?.update(this.player, this.remotes.values(), this.roofs);
-    this.npcs?.update(time, delta, this.roofs, this.player.sprite);
+    this.npcs?.update(time, delta, this.roofs, this.player.sprite, plates);
+    layoutNames(plates, this.player.sprite);
     this.journal?.update(this.player.sprite, time);
     const tileX = Math.floor(this.player.sprite.x / this.tileSize);
     const tileY = Math.floor(this.player.sprite.y / this.tileSize);
