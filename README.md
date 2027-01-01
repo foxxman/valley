@@ -1,5 +1,7 @@
 # Game
 
+Для работы агентов и чтения общей документации нужен доступ к приватному [valley-shared](https://github.com/foxxman/valley-shared). Из родительского каталога один раз выполни `git clone git@github.com:foxxman/valley-shared.git shared`. Для проверки из веб-проекта запусти `python3 ../shared/check.py .`. В отдельном worktree используй shared рядом с основной копией или подключи тот же каталог рядом с worktree. Сборка и тесты игры работают без shared.
+
 Монорепозиторий: браузерный клиент (`frontend/`) и Go-бэкенд (`backend/`) с PostgreSQL.
 [Состояние игрока, отдых и комфорт дома](REST.md)
 
